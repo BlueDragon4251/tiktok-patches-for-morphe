@@ -112,10 +112,10 @@ private object ProfileLeftAlignFingerprint : Fingerprint(
 )
 
 /** Common full/partial inbox bind dispatcher; runs after each holder's native w6 implementation. */
-private object InboxSessionBindFingerprint : Fingerprint(
+private class InboxSessionBindFingerprint(holder: String) : Fingerprint(
+    definingClass = holder,
     custom = { method, classDef ->
-        classDef.type in setOf(INBOX_SESSION_HOLDER, CHAT_LIST_HOLDER) &&
-            method.parameterTypes.size == 2 && method.parameterTypes[0].startsWith("L") &&
+        method.parameterTypes.size == 2 && method.parameterTypes[0].startsWith("L") &&
             method.parameterTypes[1] == "I" &&
             method.implementation?.instructions?.any { instruction ->
                 val call = (instruction as? ReferenceInstruction)?.reference as? MethodReference
@@ -263,9 +263,10 @@ val themeEnginePatch = bytecodePatch(
     execute {
         val patchDefaultPreset = initialPreset ?: "default"
         val palettes = mutableListOf<ClassDef>()
-        var singleActivity = false
+        // Both holder families ship in 46.7.3. The classic dispatcher is absent in 48.4.2.
+        var classicInbox = false
         classDefForEach { owner ->
-            if (owner.type == CHAT_LIST_HOLDER) singleActivity = true
+            if (owner.type == INBOX_SESSION_HOLDER) classicInbox = true
             val fields = owner.fields.toList()
             val colors = fields.count { it.type == "J" }
             val state = fields.filter { it.type != "J" }
@@ -273,11 +274,12 @@ val themeEnginePatch = bytecodePatch(
         }
         if (palettes.size != 1) throw PatchException("Compose color table: expected one color-table palette, got ${palettes.map { it.type }}")
         composePaletteType = palettes.single().type
+        val inbox = InboxSessionBindFingerprint(if (classicInbox) INBOX_SESSION_HOLDER else CHAT_LIST_HOLDER)
 
 
         listOf(TuxDirectColorResolverFingerprint, TuxGenericAttributeResolverFingerprint,
             TuxSemanticColorResolverFingerprint, TuxStyledColorResolverFingerprint,
-            InboxSessionBindFingerprint, MainBottomNavigationDividerFingerprint,
+            inbox, MainBottomNavigationDividerFingerprint,
             ComposePaletteProviderFingerprint).forEach { fingerprint ->
             val matches = fingerprint.matchAll(1..1)
             println("[BlueIT Hook Contract] ${fingerprint.javaClass.simpleName}: ${matches.single().originalMethod}")
@@ -344,7 +346,7 @@ val themeEnginePatch = bytecodePatch(
             )
         }
 
-        InboxSessionBindFingerprint.method.apply {
+        inbox.method.apply {
             val returnIndices = implementation!!.instructions.withIndex()
                 .filter { it.value.opcode == Opcode.RETURN_VOID }
                 .map { it.index }
@@ -362,7 +364,7 @@ val themeEnginePatch = bytecodePatch(
         }
 
         // Resolve actual native roots by lifecycle contracts, and use each return's real register.
-        val chat = if (singleActivity) singleActivityChatRoot else classicChatRoot
+        val chat = if (classicInbox) classicChatRoot else singleActivityChatRoot
         chat.matchAll(1..1).single().method.hookNativeReturns("chat")
         nativeRoots.forEach { (fingerprint, hook) ->
             val method = fingerprint.matchAll(1..1).single().method

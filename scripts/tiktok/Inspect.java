@@ -1,5 +1,5 @@
 // Read-only inspection of Android method signatures for the BlueIT port.
-// Run with java -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk
+// Run with java -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk '/ChatListBaseVH;' 'y6'
 import com.android.tools.smali.dexlib2.*;
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile;
 import com.android.tools.smali.dexlib2.iface.*;
@@ -43,26 +43,12 @@ class Inspect {
             }
         }
         System.out.println("Classes: "+classes.size());
-        if(args.length>1){
-            owners=Pattern.compile(args[1]);
-            methods=Pattern.compile(args.length>2?args[2]:"^$");
-            for(var c:classes.values())if(owners.matcher(c.getType()).find()){
-                info(c);
-                for(var m:c.getMethods())if(methods.matcher(m.getName()).find())dump(m);
-            }
-            return;
-        }
-        for(var c:classes.values()){
-            String t=c.getType();
-            boolean ui=t.contains("/im/chatlist/")||t.contains("/im/sdk/chat/")||t.contains("/im/chatroom/")||t.contains("/im/chat/")||t.contains("/im/ui/chat/")||t.contains("/im/messagelist/")||t.contains("/im/inbox/")||t.contains("/im/impl/");
-            if(ui && t.matches(".*(Fragment|ViewHolder|VH|Cell|Activity|PowerPage);")) System.out.println("IM "+t+" "+c.getSuperclass());
-            if(ui && t.contains("/ui/") && t.contains("chat") && (t.endsWith("Assem;")||t.endsWith("Component;")))System.out.println("CHATUI "+t);
-            if(t.endsWith("/RecyclerView$Adapter;")||t.endsWith("/InboxShellFragment;")||
-               t.equals("Landroidx/fragment/app/Fragment;")||t.endsWith("SessionListBaseVH;")||t.equals("LX/0vZB;")){
-               info(c);
-               for(var m:c.getMethods()) if(m.getName().matches("onViewCreated|bindViewHolder|performViewCreated|onCreateView")) dump(m);
-            }
-            if(t.contains("Chat") && t.endsWith("Fragment;"))for(var m:c.getMethods())if(m.getName().equals("onCreateView"))System.out.println("CHATS "+m);
+        if (args.length < 2) throw new IllegalArgumentException("Expected APK, owner pattern and optional method pattern");
+        owners=Pattern.compile(args[1]);
+        methods=Pattern.compile(args.length>2?args[2]:"^$");
+        for(var c:classes.values())if(owners.matcher(c.getType()).find()){
+            info(c);
+            for(var m:c.getMethods())if(methods.matcher(m.getName()).find())dump(m);
         }
     }
 }
