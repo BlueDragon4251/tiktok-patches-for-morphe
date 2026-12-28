@@ -266,6 +266,13 @@ public final class ThemeNativeTargets {
             } else if (enabled && kind == SIDEBAR) {
                 page(view, true, this);
                 ThemePanelContrast.sidebar(view);
+                if (view.isShown() && view.hasWindowFocus()) {
+                    view.getLocationOnScreen(position);
+                    View root = view.getRootView();
+                    root.getLocationOnScreen(origin);
+                    if (position[0] < origin[0] + root.getWidth()
+                            && position[0] + view.getWidth() > origin[0]) SparkPanel.visibleDrawer(view);
+                }
             } else if (enabled && kind == SEARCH) {
                 page(view, false, this);
                 ThemePanelContrast.search(view);

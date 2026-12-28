@@ -268,14 +268,12 @@ final class ThemePanelContrast {
             ink((TextView) title, Color.WHITE);
             shadow((TextView) title);
         }
-        SparkPanel.stage(32768);
         if (search instanceof ImageView) icon((ImageView) search, true, Color.WHITE);
         // The right-hand button slot is the last child of the header. Its icon
         // is rebound during playback. Keep the outline on the stable parent.
         if (search != null && actions.getParent() == header && actions.getVisibility() == View.VISIBLE
                 && actions.getWidth() > 0 && actions.getWidth() < header.getWidth() / 4
                 && actions.getHeight() > 0 && actions.getRight() >= header.getWidth() * .90f) {
-            SparkPanel.stage(65536);
             Saved state = CHANGES.get(header);
             if (state == null) state = save(header);
             if (state.lens == null) {

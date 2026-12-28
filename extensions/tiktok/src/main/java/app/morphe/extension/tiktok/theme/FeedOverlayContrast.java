@@ -162,6 +162,13 @@ final class FeedOverlayContrast {
             // The generic wxg id also appears on sheets and the root of DetailActivity.
             int role = id == 0x7f0a6dd0 && !"InteractLinearLayout".equals(view.getClass().getSimpleName())
                     ? 0 : role(parentRole, id);
+            // The compact disclosure below a caption is an anonymous text child
+            // of nl8 -> h8b. Other panels reuse the same row ID.
+            if (parentRole == VIDEO && id == 0x7f0a19d4 && group.getId() == 0x7f0a3bec) {
+                role = LABEL;
+                liftAlpha(view);
+                Shade.apply(view, 0);
+            }
             // Spoken captions are attached and removed between video cell binds. On
             // 48.4.2 they live under ytp -> g0j -> g1k, outside video_caption_layout.
             if (parentRole == VIDEO && id == 0x7f0a135b && group.getId() == 0x7f0a77f7

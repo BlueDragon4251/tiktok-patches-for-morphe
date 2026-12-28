@@ -27,7 +27,7 @@ public final class SparkPanel {
     private static final WeakHashMap<Activity, WeakReference<View>> FROM_CENTER = new WeakHashMap<>();
     private static long preferencesUntil;
     private static volatile long centerRequestUntil;
-    private static long centerLaunchUntil, fromDrawerUntil, returningUntil;
+    private static long pressedUntil, fromDrawerUntil, returningUntil;
     private static WeakReference<Activity> lastWeb = new WeakReference<>(null);
     private static final WeakHashMap<Activity, Long> CHECK_DRAWER = new WeakHashMap<>();
     private static final WeakHashMap<View, Long> NEXT_CHECK = new WeakHashMap<>();
@@ -35,31 +35,46 @@ public final class SparkPanel {
 
     private SparkPanel() { }
 
-    // One bit per layout milestone, only emitted once per process. Never log text,
-    // paths, URLs, exception messages, identities or view contents.
-    private static int recorded;
-    static synchronized void stage(int bit) {
-        if ((recorded & bit) != 0) return;
-        recorded |= bit;
-        try { android.util.Log.i("BlueITSurface", "S51=" + recorded); }
-        catch (RuntimeException | LinkageError ignored) { }
-    }
-
     // Called only at EnterActivityCenterAction.getSchema, before optional gate overrides.
     // The WebKit renderer may use a CDN alias. No schema or URL is retained.
     public static void enteringCenter() {
-        stage(1);
         centerRequestUntil = SystemClock.uptimeMillis() + 5000L;
+    }
+
+    // The drawer can disappear before onPause, and the launcher class can be an
+    // alias. Observe the existing sidebar draw pass without replacing any listeners.
+    static void visibleDrawer(View sidebar) {
+        long now = SystemClock.uptimeMillis();
+        fromDrawerUntil = now + 8000L;
+        View rows = sidebar.findViewById(0x7f0a64c9); // v90
+        if (rows instanceof ViewGroup && centerPressed((ViewGroup) rows)) pressedUntil = now + 2200L;
+    }
+
+    static boolean centerPressed(ViewGroup rows) {
+        // v90 -> section -> row -> g94 -> title_tv. Only inspect the fixed
+        // navigation label of a pressed cell, never its accessory value.
+        for (int i = 0; i < Math.min(rows.getChildCount(), 16); i++) {
+            View section = rows.getChildAt(i);
+            if (!(section instanceof ViewGroup) || section.getVisibility() != View.VISIBLE) continue;
+            ViewGroup group = (ViewGroup) section;
+            for (int k = 0; k < Math.min(group.getChildCount(), 16); k++) {
+                View row = group.getChildAt(k);
+                if (row.getVisibility() != View.VISIBLE) continue;
+                View cell = row.findViewById(0x7f0a1498);
+                if (cell == null || !(row.isPressed() || cell.isPressed()
+                        || cell.getParent() instanceof View && ((View) cell.getParent()).isPressed())) continue;
+                View title = cell.findViewById(0x7f0a8692);
+                return title instanceof android.widget.TextView
+                        && menuTitle(((android.widget.TextView) title).getText());
+            }
+        }
+        return false;
     }
 
     // The keyword renderer has no native title. Only admit it on the next navigation out
     // of the content preferences list. Never inspect a keyword or the destination URL.
     static void departing(Activity activity) {
         preferencesUntil = 0;
-        centerLaunchUntil = 0;
-        fromDrawerUntil = 0;
-        long request = centerRequestUntil;
-        centerRequestUntil = 0;
         try {
             long now = SystemClock.uptimeMillis();
             returningUntil = 0;
@@ -73,10 +88,8 @@ public final class SparkPanel {
                 // The profile drawer may already be sliding out when onPause runs.
                 // Its presence alone allows a bounded menu check, never a color change.
                 if (rows != null) {
-                    stage(2);
                     fromDrawerUntil = now + 10000L;
                 }
-                if (request > now) centerLaunchUntil = now + 5000L;
                 return;
             }
             if (!"com.ss.android.ugc.aweme.host.TikTokHostActivity".equals(activity.getClass().getName())) return;
@@ -93,26 +106,24 @@ public final class SparkPanel {
 
     static void apply(Activity activity) {
         if (activity == null || !ACTIVITY.equals(activity.getClass().getName())) return;
-        stage(4);
         try {
             Window window = activity.getWindow();
             if (window == null) return;
             if (!FROM_PREFERENCES.containsKey(activity)) {
                 FROM_PREFERENCES.put(activity, preferencesUntil > SystemClock.uptimeMillis());
-                if (Math.max(centerLaunchUntil, centerRequestUntil) > SystemClock.uptimeMillis()) {
-                    FROM_CENTER.put(activity, null);
-                    centerRequestUntil = 0;
-                    stage(8);
-                }
-                if (fromDrawerUntil > SystemClock.uptimeMillis()) CHECK_DRAWER.put(activity, fromDrawerUntil);
+                long now = SystemClock.uptimeMillis();
+                // Consume only on the next Spark launch. An intervening pause (e.g.
+                // a proxy activity) must not discard the action-specific signal.
+                if (pressedUntil > now || centerRequestUntil > now) FROM_CENTER.put(activity, null);
+                if (fromDrawerUntil > now) CHECK_DRAWER.put(activity, now + 6500L);
+                pressedUntil = 0;
+                centerRequestUntil = 0;
                 fromDrawerUntil = 0;
                 preferencesUntil = 0;
-                centerLaunchUntil = 0;
             }
             Binding binding = ACTIVE.get(activity);
             boolean enabled = !activity.isFinishing() && !"default".equals(ThemeStateStore.currentPreset(activity))
                     && ThemeEngine.isDarkUi(activity);
-            if (enabled) stage(16);
             View frame = enabled ? frame(window.getDecorView(), activity) : null;
             if (binding != null && (frame == null || binding.target.get() != frame)) {
                 ACTIVE.remove(activity);
@@ -120,21 +131,16 @@ public final class SparkPanel {
                 binding = null;
             }
             if (frame == null) return;
-            stage(32);
+
             if (binding == null) {
-                if (frame.getLayerType() != View.LAYER_TYPE_NONE || !frame.isHardwareAccelerated()) {
-                    stage(64);
-                    return;
-                }
+                if (frame.getLayerType() != View.LAYER_TYPE_NONE || !frame.isHardwareAccelerated()) return;
                 binding = new Binding(frame, window);
                 ACTIVE.put(activity, binding);
             }
             int bg = ThemeEngine.backgroundColor(activity) | Color.BLACK;
             int fg = ThemeEngine.textColor(activity) | Color.BLACK;
             binding.update(window, frame, bg, fg);
-            stage(128);
         } catch (RuntimeException | LinkageError ignored) {
-            stage(256);
             Binding binding = ACTIVE.remove(activity);
             if (binding != null) {
                 try { binding.restore(activity.getWindow()); } catch (RuntimeException | LinkageError ignoredAgain) { }
@@ -147,12 +153,10 @@ public final class SparkPanel {
         if (frame == null || !frame.isShown() || frame.getWidth() == 0) return null;
         View content = frame.findViewById(0x7f0a0180); // cnz
         if (content == null || !content.isShown()) return null;
-        stage(512);
         View host = child(content, "0BED");
         if (host == null) return null;
         View browser = child(host, "WebKitView");
         if (browser != null) {
-            stage(1024);
             // Target the immediate WebKit container, as in the verified advertising
             // page. The outer Spark frame may already use its own hardware layer.
             View plane = host;
@@ -165,15 +169,12 @@ public final class SparkPanel {
                 // A return from the native ad-history screen identifies the same
                 // Activity center document even on devices with opaque WebKit URLs.
                 MATCHED.put(browser, true);
-                stage(131072);
                 returningUntil = 0;
             }
             if (Boolean.TRUE.equals(MATCHED.get(browser))) return plane;
             if (FROM_CENTER.containsKey(activity) && FROM_CENTER.get(activity) == null) {
                 FROM_CENTER.put(activity, new WeakReference<>(browser));
             }
-            Long deadline = CHECK_DRAWER.get(activity);
-            if (deadline != null && deadline > SystemClock.uptimeMillis()) confirmCenterMenu(activity, browser);
             if (activityCenter(activity, browser)) return plane;
             return null;
         }
@@ -185,30 +186,29 @@ public final class SparkPanel {
     // title. Only compare three fixed menu labels on the initial drawer destination.
     // No bridge, page mutation, script enabling, history inspection or returned text.
     private static final String CENTER_MENU =
-            "(()=>{const root=document.getElementById('root')||document.body;if(!root)return false;" +
+            "(()=>{const root=document.body;if(!root)return false;" +
             "const has=s=>document.evaluate(\"boolean(.//text()[normalize-space(.)='\"+s+\"'])\"," +
             "root,null,XPathResult.BOOLEAN_TYPE,null).booleanValue;" +
-            "return (has('Aktivitätszentrum')&&has('Aufrufverlauf')&&has('Kommentarverlauf'))||" +
-            "((has('Activity center')||has('Activity Center'))&&has('Watch history')&&has('Comment history'));})()";
+            "return (has('Aufrufverlauf')&&has('Kommentarverlauf')&&has('Suchverlauf'))||" +
+            "(has('Watch history')&&has('Comment history')&&has('Search history'));})()";
 
     private static void confirmCenterMenu(Activity activity, View browser) {
         long now = SystemClock.uptimeMillis();
         Long next = NEXT_CHECK.get(browser);
         if (next != null && next > now) return;
         NEXT_CHECK.put(browser, now + 350L);
-        stage(2048);
         try {
             android.webkit.ValueCallback<String> result = answer -> {
-                stage(4096);
                 if (!"true".equals(answer) || activity.isFinishing() || !browser.isAttachedToWindow()
                         || !browser.isShown() || browser.getRootView() != activity.getWindow().getDecorView()) return;
-                stage(8192);
+
                 MATCHED.put(browser, true);
                 apply(activity);
             };
-            browser.getClass().getMethod("evaluateJavascript", String.class, android.webkit.ValueCallback.class)
+            Class<?> type = browser instanceof WebView ? WebView.class : browser.getClass();
+            type.getMethod("evaluateJavascript", String.class, android.webkit.ValueCallback.class)
                     .invoke(browser, CENTER_MENU, result);
-        } catch (ReflectiveOperationException | RuntimeException ignored) { stage(16384); }
+        } catch (ReflectiveOperationException | RuntimeException ignored) { }
     }
 
     private static boolean activityCenter(Activity activity, View browser) {
@@ -222,17 +222,25 @@ public final class SparkPanel {
         } catch (ReflectiveOperationException | RuntimeException ignored) { }
         WeakReference<View> original = FROM_CENTER.get(activity);
         boolean launched = original != null && original.get() == browser;
-        if (launched && browser instanceof WebView && !((WebView) browser).canGoBack()) return true;
+        Long deadline = CHECK_DRAWER.get(activity);
+        boolean fromDrawer = deadline != null && deadline > SystemClock.uptimeMillis();
+        if (launched && (!(browser instanceof WebView) || !((WebView) browser).canGoBack())) return true;
         if (current != null && !current.isEmpty() && !"about:blank".equals(current)) {
             if (centerRoute(current)) return true;
             if (sparkCenterRoute(activity) && (launched || CHECK_DRAWER.containsKey(activity))) return true;
             // Do not reject an embedded Activity center subpage just because it has
             // a fragment or the app loaded its document through a CDN alias.
             if (launched && sameDocument(browser, current)) return true;
-            if (!trustedPage(current)) return false;
+            if (!trustedPage(current)) {
+                if (fromDrawer && (current.startsWith("file:") || current.startsWith("about:"))) {
+                    confirmCenterMenu(activity, browser);
+                }
+                return false;
+            }
         } else if (launched || sparkCenterRoute(activity)) {
             return true;
         }
+        if (fromDrawer) confirmCenterMenu(activity, browser);
         CharSequence title = browser instanceof WebView ? ((WebView) browser).getTitle() : null;
         return centerTitle(title == null || title.length() == 0 ? activity.getTitle() : title);
     }
@@ -303,11 +311,14 @@ public final class SparkPanel {
         return false;
     }
 
-    private static boolean centerTitle(CharSequence title) {
+    private static boolean menuTitle(CharSequence title) {
         return title != null && ("Aktivitätszentrum".contentEquals(title)
                 || "Aktivitätscenter".contentEquals(title) || "Activity center".contentEquals(title)
-                || "Activity Center".contentEquals(title) || "Activity centre".contentEquals(title)
-                || "Aufrufverlauf".contentEquals(title) || "Watch history".contentEquals(title)
+                || "Activity Center".contentEquals(title) || "Activity centre".contentEquals(title));
+    }
+
+    private static boolean centerTitle(CharSequence title) {
+        return title != null && (menuTitle(title) || "Aufrufverlauf".contentEquals(title) || "Watch history".contentEquals(title)
                 || "Kommentarverlauf".contentEquals(title) || "Comment history".contentEquals(title)
                 || "Suchverlauf".contentEquals(title) || "Search history".contentEquals(title)
                 || "Verlauf von Erwähnungen".contentEquals(title) || "Mention history".contentEquals(title)

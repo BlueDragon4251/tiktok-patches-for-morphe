@@ -406,6 +406,49 @@ public class ThemeRuntimeRegressionTest {
     }
 
     @Test
+    public void activityCenterRequiresItsOwnPressedMenuCell() {
+        FrameLayout rows = block(drawer, 0x7f0a64c9);
+        FrameLayout section = block(rows, View.NO_ID);
+        FrameLayout row = block(section, View.NO_ID);
+        FrameLayout parent = block(row, View.NO_ID);
+        FrameLayout cell = block(parent, 0x7f0a1498);
+        android.widget.TextView label = new android.widget.TextView(activity);
+        label.setId(0x7f0a8692);
+        label.setText("Aktivitätszentrum");
+        cell.addView(label);
+        assertFalse(SparkPanel.centerPressed(rows));
+        row.setPressed(true);
+        assertTrue(SparkPanel.centerPressed(rows));
+        label.setText("Einstellungen und Datenschutz");
+        assertFalse(SparkPanel.centerPressed(rows));
+        row.setPressed(false);
+        label.setText("Activity center");
+        parent.setPressed(true);
+        assertTrue(SparkPanel.centerPressed(rows));
+        row.setVisibility(View.GONE);
+        assertFalse(SparkPanel.centerPressed(rows));
+    }
+
+    @Test
+    public void disclosureIsScopedToTheBottomOfTheVideoAndRestores() {
+        FrameLayout video = block(profile, 0x7f0a8843);
+        FrameLayout disclosure = block(block(video, 0x7f0a3bec), 0x7f0a19d4);
+        android.widget.TextView label = new android.widget.TextView(activity);
+        label.setTextColor(Color.BLACK);
+        disclosure.addView(label);
+        android.widget.TextView unrelated = new android.widget.TextView(activity);
+        unrelated.setTextColor(Color.BLACK);
+        block(video, 0x7f0a19d4).addView(unrelated);
+        FeedOverlayContrast.refresh(profile);
+        assertEquals(Color.WHITE, label.getCurrentTextColor());
+        assertTrue(label.getShadowRadius() > 0);
+        assertEquals(Color.BLACK, unrelated.getCurrentTextColor());
+        ThemeStateStore.saveUserPreset(activity, "default");
+        FeedOverlayContrast.refresh(profile);
+        assertEquals(Color.BLACK, label.getCurrentTextColor());
+    }
+
+    @Test
     public void activityCenterRoutesIncludeTheSubmenusButExcludeOtherDestinations() {
         assertTrue(SparkPanel.centerRoute("https://www.tiktok.com/activity_center/index.html#/comments"));
         assertTrue(SparkPanel.centerRoute("https://a.tiktokcdn.com/obj/activity_center/search_history/"));

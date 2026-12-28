@@ -82,3 +82,44 @@ Morphe installed the same 37 BlueIT patches plus Disable Play Store updates on t
 | Share and Inbox | Search and close icons in Share remain dark. A light-on-cyan Inbox prompt is hard to read. | Open the share panel without picking a recipient. Check the Inbox overview only. |
 
 The feedback sheet, translation action, in-app notification subpage, offline player and transient prompts were not all reproduced again on this final pass. Use the earlier observations as retest targets. Default restoration was checked in automated tests only. No private conversation, history, account security or payment flow was opened. No screenshot or personal data is included in this report.
+
+## Physical comparison with 1.2.3-dev.484245
+
+The test kept Arctic Blue, TikTok Light, the original package name and the same 38-patch selection. The comment sheet, author labels, composer and navigation area were dark. The last row of Content preferences, keyword filters and the notification insets also matched the theme. The close glyph, outline buttons and the separate sorting popup still needed work. Community, the Friends header, the Activity center landing page and several secondary labels remained low contrast. Manager reported 20 warnings, including a patcher version mismatch.
+
+## Physical comparison with 1.2.3-dev.484248
+
+The [candidate build](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52316161993) used Morphe Patcher 2.9.1. All 37 BlueIT patches and Disable Play Store updates applied as an update on the same device. The cold start and first 100 seconds produced no new matching crash log entries. The version warning disappeared. The remaining 19 warnings were diagnostics sent through standard output under the Manager's bundled OpenJDK runtime.
+
+| Surface | Observed on the device |
+| --- | --- |
+| Friends and Home | The Friends heading, navigation inset and main description are legible. The Friends search icon, inline translation action, spoken captions and pale repost label can still lack contrast. |
+| Comments and sharing | The close glyph, reaction outlines, sort rows and both share controls are visible. Thin white arcs remain at the corners of the sort popup. |
+| Community and profile | Community gutters are dark, titles and counters are visible. Individual preview corners still show white pixels. Own-profile view counts are readable. |
+| Search | The placeholder and feedback sheet are legible. The LIVE renderer also recolored the panel behind its labels, causing very low contrast. |
+| Messaging | The composer hint, timestamps, read status and shared-video bylines are legible. The Inbox invitation action is still pale on cyan. |
+| Activity center | The embedded landing page and the native advertising history header and content are light. The native subpage has distinct WebKit and RecyclerView bodies. |
+
+Both emulator profiles passed install, launch, UI, 38 function checks and 27 feature-flag checks. API 35 also passed the upgrade from 46.7.3. Static linkage checks covered 110 targets and 295 calls with no missing references. These checks cover installation, dispatch and configuration. They do not prove every server-dependent behavior or every visual state.
+
+## Physical comparison with 1.2.3-dev.484249
+
+The [candidate build](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52319262791) passed all ten jobs after one retry for an HTTP 403 while downloading a tool. On the A56 the same 38 patches installed in place. Manager reported zero warnings. The native contract diagnostics appeared at INFO, and the 100-second cold start observation recorded no matching crash entries.
+
+- The Activity center settings page and the native advertising activity page including the embedded empty state were dark. The WebKit landing page stayed white even after returning from both subpages. The separate link list was identified using layout metadata and was not checked visually.
+- The Friends title, video translation action and spoken captions were readable. The magnifier stayed dark. Closing Search could leave a white strip under the navigation bar.
+- LIVE recommendations had a readable heading and lower rows. Two gradient rows at the top still lost contrast. The invitation label on cyan also remained pale.
+
+## Physical comparison with 1.2.3-dev.484250
+
+The [candidate build](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52321875637) passed all ten jobs, with 39 unique successful isolated patch applications across six groups. The device installed 38 patches with zero warnings. No matching crash appeared during the first 100 seconds after opening TikTok.
+
+The invitation text and the navigation inset after leaving Search were fixed. A remaining light edge and halo affected the first two promoted LIVE rows. The Friends title was legible but the search icon stayed dark. The Activity center landing page remained white after the delayed checks and after returning from the dark ad activity page. The next comparison needs to distinguish detecting the WebKit container from actually styling it.
+
+## Physical comparison with 1.2.3-dev.484251
+
+The [candidate build](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52324433032) passed all ten jobs. The two Android profiles each passed 38 function checks and 27 feature-flag checks. All 39 isolated applications passed. On the A56 the update applied 38 patches with zero warnings and the process stayed up without matching crash records for the first 100 seconds.
+
+- The Activity center overview stayed white on first launch. A numeric diagnostic confirmed that the dark palette and the WebKit container were both available, but the launch marker was missing. Returning from the ad activity tab positively identified the menu and turned the whole surface dark, including both system insets. It stayed dark across a trip to the Activity center settings. Both native destinations were dark on their own.
+- The Friends magnifier and title were white. Author, caption, action counts and bottom tabs were legible. The small content disclosure beneath the caption was still dark.
+- The top two promoted LIVE rows were legible without the white edge. The navigation inset stayed dark after closing Search.
