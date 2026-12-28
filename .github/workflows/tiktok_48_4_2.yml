@@ -53,4 +53,4 @@ jobs:
           set -euo pipefail
           curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-desktop/releases/download/v2.9.0/morphe-desktop-2.9.0-all.jar -o morphe-desktop.jar
           echo '3da858a137836cf0c98499183320d8689a4df90c7fc62e560156ff6c9d4b54bd  morphe-desktop.jar' | sha256sum -c
-          java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk '^LX/(03KU|03F9|03NF|06Mo|00GK|0MPN|03NU|0MNo|0996);' '^(onDraw|setTextColor|setSelected|setIconColor|setTintColor|setText|setTitleColor)$' | grep -E '^C |^F LX/(06Mo|03KU|00GK);|^S .*([Cc]olor|[Tt]ext|[Ss]elect|[Dd]raw|[Ii]con|[Ll]ayout)|^M |(IGET|INVOKE).*([Cc]olor|[Tt]ext|[Ss]elect|[Dd]raw)'
+          java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk '^LX/(03KQ|01Xd|03KP|03KR|03KS|03KT|03Ik|03KO|03KG|03KM|03KN|03KL);' '^(onDraw|setTextColor|setSelected|setIconColor|setTintColor|setText|setTitleColor)$' | grep -E '^C |^F LX/(03KQ|01Xd|03Ik);|^S .*([Cc]olor|[Tt]ext|[Ss]elect|[Dd]raw|[Ii]con|[Ll]ayout)|^M |(IGET|INVOKE).*([Cc]olor|[Tt]ext|[Ss]elect|[Dd]raw)'
