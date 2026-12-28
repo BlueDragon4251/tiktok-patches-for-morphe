@@ -1,7 +1,5 @@
-name: TikTok 48.4.2 candidate
+name: TikTok 48.4.2 acceptance
 on:
-  push:
-    branches: ['agent/tiktok-48.4.2-port']
   workflow_dispatch:
 
 permissions:
@@ -31,7 +29,7 @@ jobs:
       - name: Build and test extensions and patch bundle
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: ./gradlew -Pversion=1.2.3-dev.4842${{ github.run_number }} :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:tiktok:testDebugUnitTest --no-daemon --continue
+        run: ./gradlew :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:tiktok:testDebugUnitTest --no-daemon --continue
       - name: Select the runtime bundle
         shell: bash
         run: |
@@ -55,11 +53,14 @@ jobs:
           for patch in catalog:
               targets = {t["version"]: t["experimental"] for c in patch["compatibility"]
                          if c["packageName"] == "com.zhiliaoapp.musically" for t in c["targets"]}
-              assert targets == {"46.7.3": False, "48.4.2": True}, (patch["name"], targets)
+              assert targets == {"48.4.2": False, "46.7.3": False}, (patch["name"], targets)
+              legacy = patch["compatiblePackages"]["com.zhiliaoapp.musically"]
+              assert len(legacy) == 2 and set(legacy) == set(targets), (patch["name"], legacy)
           print("MORPHE_ANDROID_DEX=PASS CATALOG=37")
           PY
           python3 .github/scripts/generate_patches_readme.py "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" patches-list.json README.md
-          grep -F '🧪&nbsp;48.4.2' README.md
+          grep -F '48.4.2' README.md
+          if grep -Fq '🧪&nbsp;48.4.2' README.md; then exit 1; fi
           sha256sum bundle/blueit.mpp
       - uses: actions/upload-artifact@v4
         with:

@@ -2,9 +2,9 @@
 
 **BlueIT Service is a Morphe patch source for TikTok.**
 
-The global package is `com.zhiliaoapp.musically`. The current release targets TikTok 46.7.3.
-This branch adds an experimental 48.4.2 target. The last published bundle is unchanged.
-See [48.4.2 acceptance](docs/tiktok-48.4.2.md) for what has been tested.
+The [stable bundle](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/releases/latest) supports the global TikTok single APK
+(`com.zhiliaoapp.musically`) for **48.4.2** and **46.7.3**.
+See [test coverage](docs/tiktok-48.4.2.md) and [on-device theme checks](docs/theme-48.4.2-audit.md).
 
 ## Available patches
 
@@ -54,18 +54,11 @@ stable Morphe extras **Change installer source** and **Disable Play Store update
 | `Translate comments` | Adds comment translation controls using TikTok's translation system, with selectable language exclusions. |
 <!-- PATCHES_END -->
 
-## Test 48.4.2
+## Install or update
 
-1. Download the `port-bundle` artifact from a successful [candidate run](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/workflows/tiktok_48_4_2.yml?query=branch%3Aagent%2Ftiktok-48.4.2-port) while signed into GitHub. Extract `blueit.mpp`.
-2. In Morphe Manager, add a local patch source and select the extracted file. Enable **Experimental app versions** for this source.
-3. Select the original global 48.4.2 single APK from the table below. Enable the three optional patches above to match the full test profile. The two extras come from Morphe's separate stable bundle.
-
-## Published source
-
-Adding this repository directly in Morphe selects the published release. The candidate must be imported locally.
-
-
-`https://github.com/BlueDragon4251/tiktok-patches-for-morphe`
+1. Add `https://github.com/BlueDragon4251/tiktok-patches-for-morphe` as a patch source in Morphe Manager or refresh the existing online source. For local imports, download the `.mpp` from the [latest release](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/releases/latest) and replace the old local source.
+2. Select the original global TikTok **48.4.2** or **46.7.3** single APK. Both are stable targets in 1.4.0. No experimental toggle is needed.
+3. Choose the patches you want. To reproduce the Galaxy A56 selection, enable all 37 BlueIT patches and **Disable Play Store updates** from Morphe.
 
 ## Acceptance fixtures
 
@@ -86,7 +79,7 @@ The bundle is written to `patches/build/libs/patches-<version>.mpp`.
 
 - `patches/`: Kotlin patch definitions, fingerprints, and patch utilities.
 - `extensions/`: Java extension code injected into TikTok.
-- `patches-list.json` tracks the published release. The candidate artifact contains its own freshly generated copy.
+- `patches-list.json` tracks the published release. Local builds regenerate it from the patch definitions.
 - `patches-bundle.json`: published source bundle metadata.
 
 ## Credits

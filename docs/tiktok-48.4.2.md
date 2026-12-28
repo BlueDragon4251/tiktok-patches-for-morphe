@@ -1,6 +1,6 @@
 # TikTok 48.4.2 test plan and evidence
 
-This is a candidate for the **global single APK**. Split packages, TikTok Lite and other regional variants have not been tested. The published release stays on 46.7.3.
+Version 1.4.0 supports the **global single APK** for both 48.4.2 and 46.7.3. Split packages, TikTok Lite and other regional variants have not been tested. The device results below refer to the final test build before promotion.
 
 ## Candidate 1.2.3-dev.484253
 
@@ -10,7 +10,7 @@ Both the API 35 upgrade from 46.7.3 and the clean API 37 installation passed lau
 
 ## Reproduce the run
 
-Run the [candidate workflow](../.github/workflows/tiktok_48_4_2.yml) on this branch. It builds the Android patch bundle with JDK 21, runs the unit tests and generates the catalog from source. It checks the package, version, SHA-256 and signing certificate of the original APK before patching. The two APK hashes are in the [README](../README.md#acceptance-fixtures). The original signing certificate SHA-256 is `9041803e91bcb814b4b4399fb5c85a91640b755e5e8ba76813814bf4cf2ab5ba`.
+Run the [acceptance workflow](../.github/workflows/tiktok_48_4_2.yml) manually on the selected revision. It builds the Android patch bundle with JDK 21, runs the unit tests and generates the catalog from source. It checks the package, version, SHA-256 and signing certificate of the original APK before patching. The two APK hashes are in the [README](../README.md#acceptance-fixtures). The original signing certificate SHA-256 is `9041803e91bcb814b4b4399fb5c85a91640b755e5e8ba76813814bf4cf2ab5ba`.
 
 - The combined profile enables all 37 BlueIT patches, including all three opt-ins. It also enables **Change installer source** with the value `com.android.vending` and **Disable Play Store updates** from Morphe 2.8.0. The workflow checks Morphe Desktop 2.9.0 results for failed or missing patches.
 - The separate 38-patch profile enables the 37 BlueIT patches and **Disable Play Store updates** from Morphe 2.9.0-dev.3 on a clean API 37 emulator. Desktop 2.10.0-dev.1 uses Patcher 2.10.0-dev.2. Manager 2.14.0-dev.2 uses Patcher 2.10.0-dev.3. Only a physical-device run can establish the outcome on One UI.
@@ -27,7 +27,7 @@ To verify on a physical device, start a video, wait for the first frame, select 
 
 ## What changed
 
-The three Following filters read the installed list backing field (`items` or `mItems`) without recursively invoking its patched getter. The native Following fixture checks empty batches, a rule change and wrapper identity. Both feed getters run their filters before reading the backing field. Tests cover fixed-size and unmodifiable lists, including the first return value, subsequent reads and the unchanged source collection. The filters defer settings access until the app context is available. Feed and Following API matches account for the newer method shapes. The settings entry, gesture handlers, comment translation, clear display events, feature flag readers, sticker saves and theme selection have updated targets. The inbox theme matcher selects the older signature on 46.7.3. The [48.4.2 media model](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52282689563) uses `h264PlayAddrValue` and `playAddrValue`. The source selector caches the slots for the installed version and retains the original field names for 46.7.3. The video fixture checks highest quality, 720p and both explicit playback sources through TikTok's `Aweme.getVideo()`. The 48.4.2 catalog remains marked experimental.
+The three Following filters read the installed list backing field (`items` or `mItems`) without recursively invoking its patched getter. The native Following fixture checks empty batches, a rule change and wrapper identity. Both feed getters run their filters before reading the backing field. Tests cover fixed-size and unmodifiable lists, including the first return value, subsequent reads and the unchanged source collection. The filters defer settings access until the app context is available. Feed and Following API matches account for the newer method shapes. The settings entry, gesture handlers, comment translation, clear display events, feature flag readers, sticker saves and theme selection have updated targets. The inbox theme matcher selects the older signature on 46.7.3. The [48.4.2 media model](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52282689563) uses `h264PlayAddrValue` and `playAddrValue`. The source selector caches the slots for the installed version and retains the original field names for 46.7.3. The video fixture checks highest quality, 720p and both explicit playback sources through TikTok's `Aweme.getVideo()`. Version 1.4.0 promotes 48.4.2 to a stable target.
 
 ## Per-patch coverage
 

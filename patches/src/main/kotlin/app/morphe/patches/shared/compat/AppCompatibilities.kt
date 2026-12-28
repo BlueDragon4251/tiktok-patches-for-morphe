@@ -227,13 +227,13 @@ internal object AppCompatibilities {
         targets = listOf(AppTarget("25.9.2.0"), AppTarget("26.1.2.0")),
     )
 
-    /** Stable global target plus the experimental port under acceptance. */
+    /** Stable global builds, newest first for clients that preserve target order. */
     fun tiktok4673(): Array<Compatibility> = arrayOf(
         Compatibility(
             name = "TikTok",
             packageName = "com.zhiliaoapp.musically",
             appIconColor = TIKTOK_COLOR,
-            targets = listOf(AppTarget("46.7.3"), AppTarget("48.4.2", isExperimental = true)),
+            targets = listOf(AppTarget("48.4.2"), AppTarget("46.7.3")),
         ),
     )
 
