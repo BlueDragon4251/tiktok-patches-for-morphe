@@ -162,6 +162,27 @@ final class FeedOverlayContrast {
             // The generic wxg id also appears on sheets and the root of DetailActivity.
             int role = id == 0x7f0a6dd0 && !"InteractLinearLayout".equals(view.getClass().getSimpleName())
                     ? 0 : role(parentRole, id);
+            // Spoken captions are attached and removed between video cell binds. On
+            // 48.4.2 they live under ytp -> g0j -> g1k, outside video_caption_layout.
+            if (parentRole == VIDEO && id == 0x7f0a135b && group.getId() == 0x7f0a77f7
+                    && view instanceof ViewGroup) Watch.install((ViewGroup) view, VIDEO);
+            if (parentRole == VIDEO && id == 0x7f0a1389 && group.getId() == 0x7f0a1381
+                    && group.getParent() instanceof View && ((View) group.getParent()).getId() == 0x7f0a135b
+                    && "X.08dT".equals(view.getClass().getName())) {
+                role = LABEL;
+                Shade.apply(view, 0);
+            }
+            // Only the repost label gets a backing. Its avatar and reshare
+            // button are independent controls inside the same animated row.
+            if (parentRole == VIDEO && id == View.NO_ID && view instanceof TextView
+                    && "03Im".equals(group.getClass().getSimpleName())
+                    && group.getParent() instanceof View && "0OKY".equals(group.getParent().getClass().getSimpleName())
+                    && group.getParent().getParent() instanceof View
+                    && group.getParent().getParent().getParent() instanceof View
+                    && ((View) group.getParent().getParent().getParent()).getId() == 0x7f0a6b5e) {
+                role = LABEL;
+                Shade.apply(view, 0);
+            }
             if (role == TABS && id == 0x7f0a6d86 && view instanceof ViewGroup) {
                 Shade.apply(view, 1);
                 Watch.install((ViewGroup) view, TABS);
@@ -387,6 +408,7 @@ final class FeedOverlayContrast {
         private final TextPaint original = new TextPaint();
         private final ContrastSpan span = new ContrastSpan();
         private WeakReference<Layout> active;
+        private boolean inlineInk;
 
         static void apply(View view) {
             if (unavailable) return;
@@ -416,6 +438,16 @@ final class FeedOverlayContrast {
                 style = new LayoutStyle();
                 LAYOUTS.put(view, style);
                 view.addOnAttachStateChangeListener(style);
+                // A custom translation span can paint its own dark glyphs after
+                // updateDrawState. Restrict the fallback to this transparent text
+                // layer. Never filter the backing, thumbnails or the video.
+                if (android.os.Build.VERSION.SDK_INT >= 33 && view.getId() == 0x7f0a1fcf
+                        && view.getBackground() == null && view.isHardwareAccelerated()) {
+                    try {
+                        InlineInk.apply(view);
+                        style.inlineInk = true;
+                    } catch (RuntimeException | LinkageError ignored) { }
+                }
             }
             if (style.active != null && paint.getColor() == Color.WHITE) return;
             style.update(layout, view.getResources().getDisplayMetrics().density);
@@ -450,6 +482,7 @@ final class FeedOverlayContrast {
 
         void restore(View view) {
             view.removeOnAttachStateChangeListener(this);
+            if (inlineInk && android.os.Build.VERSION.SDK_INT >= 33) InlineInk.clear(view);
             release();
             view.invalidate();
         }
@@ -459,6 +492,21 @@ final class FeedOverlayContrast {
             LAYOUTS.remove(view);
             restore(view);
         }
+    }
+
+    // Keep colored emoji, translucent shadows and the original antialiasing.
+    private static final class InlineInk {
+        static void apply(View view) {
+            android.graphics.RuntimeShader shader = new android.graphics.RuntimeShader(
+                    "uniform shader src; half4 main(float2 p) { half4 c = src.eval(p);" +
+                    "if (c.a < 0.72) return c; float3 rgb = c.rgb / c.a;" +
+                    "float hi = max(max(rgb.r,rgb.g),rgb.b); float lo = min(min(rgb.r,rgb.g),rgb.b);" +
+                    "float mask = smoothstep(0.72,0.93,c.a)*(1.0-smoothstep(0.20,0.45,hi))" +
+                    "*(1.0-smoothstep(0.09,0.18,hi-lo));" +
+                    "return half4(mix(rgb,float3(1.0),mask)*c.a,c.a); }");
+            view.setRenderEffect(android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "src"));
+        }
+        static void clear(View view) { view.setRenderEffect(null); }
     }
 
     // TikTok captions may have clickable ranges and foreground spans whose draw state

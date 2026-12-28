@@ -28,7 +28,11 @@ final class ThemeNavigation {
     static boolean isHeader(View view) {
         if (!(view instanceof ViewGroup)) return false;
         int id = view.getId();
-        return (id == PROFILE_HEADER || id == TITLE_BAR || id == 0x7f0a865c)
+        return (id == PROFILE_HEADER || id == TITLE_BAR || id == 0x7f0a865c
+                || (id == 0x7f0a524a && view.getParent() instanceof View
+                && ((View) view.getParent()).findViewById(0x7f0a8005) != null)
+                || (id == 0x7f0a5242 && view.getParent() instanceof View
+                && ((View) view.getParent()).findViewById(0x7f0a4b46) != null))
                 && "TuxNavBar".equals(view.getClass().getSimpleName())
                 && view.findViewById(CONTENT) instanceof ViewGroup;
     }

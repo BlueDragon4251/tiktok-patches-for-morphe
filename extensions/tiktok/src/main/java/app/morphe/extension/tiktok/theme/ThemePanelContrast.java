@@ -40,8 +40,10 @@ final class ThemePanelContrast {
     static void settingsInsets(View root) {
         // On edge-to-edge builds, the areas outside hb_ are drawn by the host, not system bars.
         View host = root.findViewById(0x7f0a625f);
-        if (host == null || host.findViewById(0x7f0a1a66) == null) return;
+        if (host == null) return;
         ThemePanelContrast panel = new ThemePanelContrast(root.getContext());
+        panel.activitySettings(host);
+        if (host.findViewById(0x7f0a1a66) == null) return;
         // Some builds inset the ComposeView itself, others inset an unnamed intermediate
         // wrapper. Supply the actual backing plane all the way up to the host.
         View content = host.findViewById(0x7f0a1a66);
@@ -51,6 +53,73 @@ final class ThemePanelContrast {
             content = (View) content.getParent();
         }
     }
+    // Activity center uses both an embedded site and native subpages. The same Android
+    // host also shows account settings, so require a matching header and its sibling.
+    private void activitySettings(View host) {
+        View header = host.findViewById(0x7f0a524a); // rs1
+        View tabs = host.findViewById(0x7f0a8005); // tab_bar_ads_activity_history
+        View body = host.findViewById(0x7f0a2f57); // l96
+        if (header != null && tabs != null && body != null && header.getParent() == tabs.getParent()
+                && tabs.getParent() == body.getParent() && header.getParent() instanceof View) {
+            plane(host);
+            plane((View) header.getParent());
+            plane(tabs);
+            plane(body);
+            if (!ThemeNativeTargets.isOwned(header)) ThemeNativeTargets.header(header);
+            historyRows(body, 0);
+            View web = body.findViewById(0x7f0a0383);
+            if (web instanceof ViewGroup && web.isShown() && web.isHardwareAccelerated()
+                    && ThemeEngine.isDarkUi(web.getContext())) {
+                ViewGroup stack = (ViewGroup) web;
+                if (stack.getChildCount() != 1 || !(stack.getChildAt(0) instanceof ViewGroup)) return;
+                ViewGroup hostView = (ViewGroup) stack.getChildAt(0);
+                if (hostView.getChildCount() == 0 || !"WebKitView".equals(hostView.getChildAt(0).getClass().getSimpleName())) return;
+                Saved state = CHANGES.get(web);
+                if (state == null) state = save(web);
+                if (!state.layer && web.getLayerType() != View.LAYER_TYPE_NONE) return;
+                if (!state.layer || state.layerBg != surface || state.layerFg != text) {
+                    web.setLayerType(View.LAYER_TYPE_HARDWARE, SparkPanel.palette(surface, text));
+                    state.layer = true;
+                    state.layerBg = surface;
+                    state.layerFg = text;
+                }
+            }
+            return;
+        }
+        header = host.findViewById(0x7f0a5242); // rrt
+        View options = host.findViewById(0x7f0a4b46); // qgh
+        if (header == null || options == null || !(options.getParent() instanceof View)
+                || options.getParent().getParent() != header.getParent()
+                || !(header.getParent() instanceof View)
+                || options.findViewById(0x7f0a1498) == null
+                || options.findViewById(0x7f0a8bb5) == null) return;
+        if (!ThemeNativeTargets.isOwned(header)) ThemeNativeTargets.header(header);
+        plane(host);
+        plane((View) header.getParent());
+        tintBacking((View) options.getParent());
+        plane(options);
+    }
+
+    private void historyRows(View node, int depth) {
+        if (depth > 8 || remaining-- < 1 || node.getVisibility() != View.VISIBLE
+                || node instanceof WebView || node.getId() == 0x7f0a0383) return;
+        if (node instanceof TextView) {
+            switch (node.getId()) {
+                case 0x7f0a8f2c: // date range
+                case 0x7f0a8f33: ink((TextView) node, text); break;
+                case 0x7f0a8f32:
+                case 0x7f0a8f2a: ink((TextView) node, secondary); break;
+            }
+        } else if (node instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) node;
+            if (node.getId() == 0x7f0a6d5e) plane(node);
+            else if (!ownsPlane(node)) fill(node, true);
+            for (int i = 0; i < group.getChildCount() && remaining > 0; i++) {
+                historyRows(group.getChildAt(i), depth + 1);
+            }
+        }
+    }
+
     static void profile(View root) { run(root, Area.PROFILE); }
     static void sidebar(View root) { run(root, Area.SIDEBAR); }
     static void search(View root) { run(root, Area.SEARCH); }
@@ -140,12 +209,12 @@ final class ThemePanelContrast {
             View prompt = node.findViewById(0x7f0a21f0);
             if (onscreen(prompt)) {
                 View action = prompt.findViewById(0x7f0a21eb);
-                View close = prompt.findViewById(0x7f0a21ec);
-                if (action instanceof TextView && close instanceof ImageView) {
-                    // TuxButton uses a fixed cyan fill, independent of the selected preset.
-                    ink((TextView) action, 0xff062837);
-                    icon((ImageView) close, true);
-                }
+                // The close button belongs to iqc, a sibling of iqf, not its child.
+                View row = prompt.getParent() instanceof View ? (View) prompt.getParent() : null;
+                View slot = row == null ? null : row.findViewById(0x7f0a21ed);
+                View close = slot == null ? null : slot.findViewById(0x7f0a21ec);
+                if (action instanceof TextView) ink((TextView) action, 0xff062837);
+                if (close instanceof ImageView) glyph((ImageView) close, text);
             }
             return;
         }
@@ -167,10 +236,11 @@ final class ThemePanelContrast {
         if (tabs == null || actions == null || header.findViewById(0x7f0a1627) == null) return;
         View title = tabs.findViewById(0x7f0a8046);
         View search = actions.findViewById(0x7f0a36ff);
-        if (!(title instanceof TextView) || !(search instanceof ImageView)) return;
-        ink((TextView) title, Color.WHITE);
-        shadow((TextView) title);
-        icon((ImageView) search, true, Color.WHITE);
+        if (title instanceof TextView) {
+            ink((TextView) title, Color.WHITE);
+            shadow((TextView) title);
+        }
+        if (search instanceof ImageView) glyph((ImageView) search, Color.WHITE);
         FeedOverlayContrast.friends(header);
         View root = header.getRootView();
         View fill = root.findViewById(0x7f0a23f8); // j4h under the app's bottom navigation
@@ -197,6 +267,7 @@ final class ThemePanelContrast {
         if (!(content instanceof ViewGroup)) return;
         ThemePanelContrast panel = new ThemePanelContrast(root.getContext());
         panel.tintBacking(box);
+        panel.plane(content);
         panel.sortRows(content, 0);
     }
 
@@ -286,6 +357,10 @@ final class ThemePanelContrast {
             if (card.getId() != 0x7f0a61df || card.getVisibility() != View.VISIBLE) continue;
             View footer = card.findViewById(0x7f0a29df);
             if (footer == null) continue;
+            // Fill the neutral card backing exposed by rounded previews. Never tint
+            // an image drawable, which may be bound as the card background itself.
+            if (card.getBackground() instanceof ColorDrawable
+                    || card.getBackground() instanceof GradientDrawable) fill(card, true);
             plane(footer);
             cardInk(footer, 0x7f0a93f8, text);
             cardInk(footer, 0x7f0a93fb, secondary);
@@ -326,10 +401,15 @@ final class ThemePanelContrast {
             android.graphics.RuntimeShader shader = new android.graphics.RuntimeShader(
                     "uniform shader src; uniform float width; uniform float3 ink;" +
                     "half4 main(float2 p) { half4 c = src.eval(p);" +
-                    "if(c.a < 0.13 || (p.x < width * 0.21 && p.y > width * 0.11)) return c;" +
+                    "if(c.a < 0.13 || (p.x < width*0.21 && p.y > width*0.11 && p.y < width*1.16)) return c;" +
+                    // The view already paints the theme behind its lettering. Use its empty
+                    // right padding as a same-row reference, keeping the panel itself intact.
+                    "half4 edge = src.eval(float2(width-2.0,p.y));" +
+                    "float delta = length(c.rgb-edge.rgb) + abs(c.a-edge.a);" +
                     "float3 rgb = c.rgb / c.a; float hi = max(max(rgb.r,rgb.g),rgb.b);" +
                     "float lo = min(min(rgb.r,rgb.g),rgb.b);" +
-                    "float mask = (1.0-smoothstep(0.14,0.42,hi))*(1.0-smoothstep(0.05,0.18,hi-lo));" +
+                    "float mask = smoothstep(0.008,0.055,delta)*(1.0-smoothstep(0.20,0.50,hi))" +
+                    "*(1.0-smoothstep(0.05,0.18,hi-lo));" +
                     "return half4(mix(rgb,ink,mask)*c.a,c.a); }");
             shader.setFloatUniform("width", (float) view.getWidth());
             shader.setFloatUniform("ink", Color.red(color)/255f, Color.green(color)/255f, Color.blue(color)/255f);
@@ -613,6 +693,7 @@ final class ThemePanelContrast {
         if (ours && current.getDefaultColor() == surface) return;
         if (current != null && !ours && !neutral(current.getDefaultColor())) return;
         if (state == null) state = save(view);
+        if (state.plane != null && state.plane == view.getBackground()) return;
         if (!ours) state.nativeFill = current;
         view.setBackgroundTintList(state.fill = ColorStateList.valueOf(surface));
     }
@@ -752,6 +833,21 @@ final class ThemePanelContrast {
         saved.label = new ColorStateList(new int[][] { {-android.R.attr.state_enabled}, {} },
                 new int[] { secondary, wanted });
         view.setTextColor(saved.label);
+    }
+
+    // TuxIconView can repaint its vector after setImageTintList. Color the final alpha
+    // mask only for the two transparent, monochrome controls we have identified.
+    private void glyph(ImageView view, int color) {
+        icon(view, true, color);
+        if (!view.isHardwareAccelerated() || view.getBackground() != null) return;
+        Saved state = CHANGES.get(view);
+        if (state.layer && state.layerFg == color && view.getLayerType() == View.LAYER_TYPE_HARDWARE) return;
+        if (!state.layer && view.getLayerType() != View.LAYER_TYPE_NONE) return;
+        android.graphics.Paint paint = new android.graphics.Paint();
+        paint.setColorFilter(state.filter);
+        view.setLayerType(View.LAYER_TYPE_HARDWARE, paint);
+        state.layer = true;
+        state.layerFg = color;
     }
 
     private void icon(ImageView view, boolean force) { icon(view, force, text); }

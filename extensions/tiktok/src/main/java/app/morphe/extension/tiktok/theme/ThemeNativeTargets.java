@@ -230,6 +230,8 @@ public final class ThemeNativeTargets {
                 if (contains(group, sidebar)) break;
             }
         }
+        private long nextHistoryRefresh;
+
         void apply() {
             View view = reference.get();
             if (view == null) return;
@@ -278,6 +280,10 @@ public final class ThemeNativeTargets {
                     color(view, palette.background, this);
                     color(content, Color.TRANSPARENT, this);
                     palette.header(content);
+                    if (view.getId() == 0x7f0a524a && android.os.SystemClock.uptimeMillis() >= nextHistoryRefresh) {
+                        nextHistoryRefresh = android.os.SystemClock.uptimeMillis() + 220;
+                        ThemePanelContrast.settingsInsets(view.getRootView());
+                    }
                 }
             }
             if (!enabled && (kind == PROFILE || kind == SIDEBAR || kind == SEARCH)) {

@@ -93,12 +93,8 @@ open class TikTokFingerprint(
     }
 }
 
-/** Manager classifies raw Android stdout as STDIO warnings. Preserve the same diagnostics
- * at INFO level there, and leave the machine-readable lines unchanged for desktop reports. */
+/** Manager redirects stdout and stderr to warnings on both ART and bundled OpenJDK.
+ * Its patch session forwards java.util.logging records with their actual severity. */
 internal fun blueItInfo(message: String) {
-    if (System.getProperty("java.vm.name") == "Dalvik") {
-        java.util.logging.Logger.getLogger("BlueIT").info(message)
-    } else {
-        println(message)
-    }
+    java.util.logging.Logger.getLogger("BlueIT").info(message)
 }

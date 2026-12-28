@@ -253,6 +253,27 @@ public class ThemeRuntimeRegressionTest {
     }
 
     @Test
+    public void invitationActionAndSiblingCloseUseIndependentColorsAndRestore() {
+        FrameLayout inbox = block(profile, 0x7f0a2ef2);
+        FrameLayout row = block(inbox, View.NO_ID);
+        FrameLayout notice = block(row, 0x7f0a21f0);
+        android.widget.Button action = new android.widget.Button(activity);
+        action.setId(0x7f0a21eb);
+        action.setTextColor(Color.WHITE);
+        notice.addView(action);
+        ThemePanelContrast.visible(decor);
+        assertEquals(0xff062837, action.getCurrentTextColor());
+        android.widget.ImageView close = new android.widget.ImageView(activity);
+        close.setId(0x7f0a21ec);
+        block(row, 0x7f0a21ed).addView(close);
+        ThemePanelContrast.visible(decor);
+        assertNotNull(close.getColorFilter());
+        ThemePanelContrast.restore(decor);
+        assertEquals(Color.WHITE, action.getCurrentTextColor());
+        assertNull(close.getColorFilter());
+    }
+
+    @Test
     public void playlistNeedsTheFullStripBeforeRecoloringAnonymousLabels() {
         FrameLayout strip = block(block(block(profile, 0x7f0a3be4), 0x7f0a19d9), 0x7f0a6dc1);
         android.widget.TextView label = new android.widget.TextView(activity);
@@ -276,6 +297,7 @@ public class ThemeRuntimeRegressionTest {
         gap.setBackgroundColor(Color.WHITE);
         FrameLayout grid = block(block(page, 0x7f0a69fc), 0x7f0a29c6);
         FrameLayout tile = block(grid, 0x7f0a61df);
+        tile.setBackgroundColor(Color.WHITE);
         View poster = block(tile, 0x7f0a39ca);
         android.widget.TextView description = new android.widget.TextView(activity);
         description.setId(0x7f0a93f8);
@@ -289,7 +311,9 @@ public class ThemeRuntimeRegressionTest {
         assertEquals(ThemeEngine.textColor(activity), description.getCurrentTextColor());
         assertTrue(ThemePanelContrast.ownsPlane(gap));
         assertNull(poster.getBackground());
+        assertNotNull(tile.getBackgroundTintList());
         ThemePanelContrast.restore(decor);
+        assertNull(tile.getBackgroundTintList());
         assertEquals(Color.WHITE, ((ColorDrawable) gap.getBackground()).getColor());
         assertEquals(Color.BLACK, description.getCurrentTextColor());
     }
@@ -352,6 +376,38 @@ public class ThemeRuntimeRegressionTest {
                 host, ctor.newInstance(1, 80));
         assertSame(nativeBar, bar.getBackground());
         assertFalse(bar.getClipToOutline());
+    }
+
+    @Test
+    public void activityCenterRoutesIncludeTheSubmenusButExcludeOtherDestinations() {
+        assertTrue(SparkPanel.centerRoute("https://www.tiktok.com/activity_center/index.html#/comments"));
+        assertTrue(SparkPanel.centerRoute("https://a.tiktokcdn.com/obj/activity_center/search_history/"));
+        assertFalse(SparkPanel.centerRoute("https://www.tiktok.com/unrelated?url=/activity_center/index.html"));
+        assertFalse(SparkPanel.centerRoute("https://example.com/activity_center/index.html"));
+        assertFalse(SparkPanel.centerRoute("https://www.tiktok.com/activity_center/../other"));
+        assertFalse(SparkPanel.centerRoute("https://www.tiktok.com@other.example/activity_center/"));
+    }
+
+    @Test
+    public void adHistoryUsesTheNativeHostAndOnlyStylesKnownLabels() {
+        FrameLayout screen = block(profile, 0x7f0a625f);
+        FrameLayout container = block(screen, View.NO_ID);
+        block(container, 0x7f0a524a);
+        FrameLayout body = block(container, 0x7f0a2f57);
+        FrameLayout list = block(body, 0x7f0a6d5e);
+        android.widget.TextView label = new android.widget.TextView(activity);
+        label.setId(0x7f0a8f33);
+        label.setTextColor(Color.BLACK);
+        list.addView(label);
+        ThemePanelContrast.settingsInsets(decor);
+        assertFalse(ThemePanelContrast.ownsPlane(body));
+        block(container, 0x7f0a8005);
+        ThemePanelContrast.settingsInsets(decor);
+        assertTrue(ThemePanelContrast.ownsPlane(body));
+        assertEquals(ThemeEngine.textColor(activity), label.getCurrentTextColor());
+        ThemePanelContrast.restore(decor);
+        assertNull(body.getBackground());
+        assertEquals(Color.BLACK, label.getCurrentTextColor());
     }
 
     @Test

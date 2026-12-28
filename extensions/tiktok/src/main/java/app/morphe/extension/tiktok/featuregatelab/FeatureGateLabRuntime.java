@@ -455,6 +455,7 @@ public final class FeatureGateLabRuntime {
     }
 
     public static String transformActivityCenterSchema(String schema) {
+        if (schema != null && !schema.isEmpty()) app.morphe.extension.tiktok.theme.SparkPanel.enteringCenter();
         if (schema == null || !schema.contains("activity_center")) {
             return schema;
         }

@@ -20,17 +20,40 @@ import java.util.WeakHashMap;
 
 /** UI thread only. Spark also hosts unrelated pages, so the shared frame IDs alone never opt in. */
 @SuppressWarnings("deprecation")
-final class SparkPanel {
+public final class SparkPanel {
     private static final String ACTIVITY = "com.bytedance.hybrid.spark.page.SparkActivity";
     private static final WeakHashMap<Activity, Binding> ACTIVE = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> FROM_PREFERENCES = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, WeakReference<View>> FROM_CENTER = new WeakHashMap<>();
     private static long preferencesUntil;
+    private static volatile long centerRequestUntil;
+    private static long centerLaunchUntil;
+
+    private SparkPanel() { }
+
+    // Called only at EnterActivityCenterAction.getSchema, before optional gate overrides.
+    // The WebKit renderer may use a CDN alias. No schema or URL is retained.
+    public static void enteringCenter() {
+        centerRequestUntil = SystemClock.uptimeMillis() + 2500L;
+    }
 
     // The keyword renderer has no native title. Only admit it on the next navigation out
     // of the content preferences list. Never inspect a keyword or the destination URL.
     static void departing(Activity activity) {
         preferencesUntil = 0;
+        centerLaunchUntil = 0;
+        long request = centerRequestUntil;
+        centerRequestUntil = 0;
         try {
+            long now = SystemClock.uptimeMillis();
+            if (request > now && "com.ss.android.ugc.aweme.splash.SplashActivity".equals(activity.getClass().getName())) {
+                View drawer = activity.getWindow().getDecorView().findViewById(0x7f0a6de3); // wxz
+                View rows = drawer == null ? null : drawer.findViewById(0x7f0a64c9); // v90
+                if (rows != null && rows.isShown() && rows.getGlobalVisibleRect(new android.graphics.Rect())) {
+                    centerLaunchUntil = now + 5000L;
+                }
+                return;
+            }
             if (!"com.ss.android.ugc.aweme.host.TikTokHostActivity".equals(activity.getClass().getName())) return;
             View root = activity.getWindow().getDecorView();
             View first = root.findViewById(0x7f0a2c30); // knc
@@ -48,7 +71,9 @@ final class SparkPanel {
             if (window == null) return;
             if (!FROM_PREFERENCES.containsKey(activity)) {
                 FROM_PREFERENCES.put(activity, preferencesUntil > SystemClock.uptimeMillis());
+                if (centerLaunchUntil > SystemClock.uptimeMillis()) FROM_CENTER.put(activity, null);
                 preferencesUntil = 0;
+                centerLaunchUntil = 0;
             }
             Binding binding = ACTIVE.get(activity);
             View frame = activity.isFinishing() || ThemeEngine.isDefaultPreset() || !ThemeEngine.isDarkUi(activity)
@@ -83,7 +108,12 @@ final class SparkPanel {
         View host = child(content, "0BED");
         if (host == null) return null;
         View browser = child(host, "WebKitView");
-        if (browser != null) return activityCenter(activity, browser) ? frame : null;
+        if (browser != null) {
+            if (FROM_CENTER.containsKey(activity) && FROM_CENTER.get(activity) == null) {
+                FROM_CENTER.put(activity, new WeakReference<>(browser));
+            }
+            return activityCenter(activity, browser) ? frame : null;
+        }
         return Boolean.TRUE.equals(FROM_PREFERENCES.get(activity))
                 && keywordPanel(child(host, "0D60")) ? frame : null;
     }
@@ -97,31 +127,59 @@ final class SparkPanel {
                     : browser.getClass().getMethod("getUrl").invoke(browser);
             if (value instanceof String) current = (String) value;
         } catch (ReflectiveOperationException | RuntimeException ignored) { }
+        WeakReference<View> original = FROM_CENTER.get(activity);
+        boolean launched = original != null && original.get() == browser;
         if (current != null && !current.isEmpty() && !"about:blank".equals(current)) {
-            return centerRoute(current);
+            if (centerRoute(current)) return true;
+            // Do not reject an embedded Activity center subpage just because it has
+            // a fragment or the app loaded its document through a CDN alias.
+            if (launched && sameDocument(browser, current)) return true;
+            if (!trustedPage(current)) return false;
+        } else if (launched || sparkCenterRoute(activity)) {
+            return true;
         }
-        if (sparkCenterRoute(activity)) return true;
         CharSequence title = browser instanceof WebView ? ((WebView) browser).getTitle() : null;
         return centerTitle(title == null || title.length() == 0 ? activity.getTitle() : title);
     }
 
-    // The existing EnterActivityCenterAction.getSchema hook identifies the activity_center
-    // web bundle. Match the root page only, never a query, fragment, history or detail page.
-    private static boolean centerRoute(String url) {
+    private static boolean sameDocument(View browser, String current) {
+        try {
+            Object value = browser.getClass().getMethod("getOriginalUrl").invoke(browser);
+            if (value instanceof String && !((String) value).isEmpty()) {
+                return document((String) value).equals(document(current));
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) { }
+        return browser instanceof WebView && !((WebView) browser).canGoBack();
+    }
+
+    private static String document(String url) {
         int end = url.length();
         int query = url.indexOf('?'), fragment = url.indexOf('#');
         if (query >= 0) end = Math.min(end, query);
         if (fragment >= 0) end = Math.min(end, fragment);
+        return url.substring(0, end);
+    }
+
+    private static boolean trustedPage(String url) {
         try {
-            URI route = URI.create(url.substring(0, end));
-            String host = route.getHost(), path = route.getRawPath();
-            if (!"https".equalsIgnoreCase(route.getScheme()) || host == null || path == null
+            URI route = URI.create(document(url));
+            String host = route.getHost();
+            if (!"https".equalsIgnoreCase(route.getScheme()) || host == null
                     || route.getRawUserInfo() != null || (route.getPort() != -1 && route.getPort() != 443)) return false;
-            if (!host.equals("tiktok.com") && !host.endsWith(".tiktok.com")
-                    && !host.endsWith(".tiktokcdn.com") && !host.endsWith(".tiktokv.com")) return false;
-            return path.endsWith("/activity_center/index.html") || path.endsWith("/activity_center/")
-                    || path.endsWith("/activity_center") || path.endsWith("/activity_center.html");
+            return host.equals("tiktok.com") || host.endsWith(".tiktok.com")
+                    || host.endsWith(".tiktokcdn.com") || host.endsWith(".tiktokv.com")
+                    || host.endsWith(".ttwstatic.com");
         } catch (IllegalArgumentException ignored) { return false; }
+    }
+
+    // All activity center tabs can share a single document. Do not match references
+    // inside unrelated query parameters or allow a different site's copy of the path.
+    static boolean centerRoute(String url) {
+        if (url == null || !trustedPage(url)) return false;
+        String path = URI.create(document(url)).normalize().getRawPath();
+        if (path == null) return false;
+        return path.contains("/activity_center/") || path.endsWith("/activity_center")
+                || path.endsWith("/activity_center.html") || path.contains("/activity-center/");
     }
 
     // Same typed SparkContext field used by the existing external-browser patch. Only
@@ -152,7 +210,14 @@ final class SparkPanel {
     private static boolean centerTitle(CharSequence title) {
         return title != null && ("Aktivitätszentrum".contentEquals(title)
                 || "Aktivitätscenter".contentEquals(title) || "Activity center".contentEquals(title)
-                || "Activity Center".contentEquals(title) || "Activity centre".contentEquals(title));
+                || "Activity Center".contentEquals(title) || "Activity centre".contentEquals(title)
+                || "Aufrufverlauf".contentEquals(title) || "Watch history".contentEquals(title)
+                || "Kommentarverlauf".contentEquals(title) || "Comment history".contentEquals(title)
+                || "Suchverlauf".contentEquals(title) || "Search history".contentEquals(title)
+                || "Verlauf von Erwähnungen".contentEquals(title) || "Mention history".contentEquals(title)
+                || "Kontoverlauf".contentEquals(title) || "Account history".contentEquals(title)
+                || "Verlauf für die Wiederverwendung von Inhalten".contentEquals(title)
+                || "Reuse of content history".contentEquals(title));
     }
 
     private static View child(View view, String name) {
