@@ -13,8 +13,7 @@ patches {
 }
 
 dependencies {
-    compileOnly(libs.morphe.patcher)
-    testImplementation(libs.morphe.patcher)
+    // The patches plugin provides both the patcher and smali.
     testImplementation("junit:junit:4.13.2")
 
     // Used by JsonGenerator.
@@ -40,11 +39,5 @@ tasks {
     // Used by gradle-semantic-release-plugin.
     publish {
         dependsOn("generatePatchesList")
-    }
-}
-
-kotlin {
-    compilerOptions {
-        freeCompilerArgs = listOf("-Xcontext-receivers")
     }
 }

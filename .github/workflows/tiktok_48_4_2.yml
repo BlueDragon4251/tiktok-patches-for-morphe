@@ -46,6 +46,9 @@ jobs:
           with zipfile.ZipFile("bundle/blueit.mpp") as bundle:
               assert bundle.read("classes.dex").startswith(b"dex\n"), "Android patch DEX missing"
               assert bundle.testzip() is None, "Corrupt bundle"
+              manifest = bundle.read("META-INF/MANIFEST.MF").decode("utf-8").splitlines()
+              assert "Patcher-Version: 2.9.1" in manifest, "Wrong Patcher-Version in the runtime MPP"
+              print("BUNDLE_PATCHER=2.9.1")
           with open("bundle/patches-list.json") as fd:
               catalog = json.load(fd)["patches"]
           assert len({p["name"] for p in catalog}) == len(catalog) == 37
