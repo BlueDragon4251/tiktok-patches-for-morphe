@@ -54,24 +54,15 @@ class Inspect {
         }
         for(var c:classes.values()){
             String t=c.getType();
-            if(t.matches(".*(ChatRoom.*Fragment|ChatRoom.*Activity|.*Session.*VH|SessionList.*|.*Session.*Holder|.*Conversation.*Holder|Inbox.*Fragment|ChatRoom.*Assem);") && t.startsWith("Lcom/ss/")){
-                System.out.println("CHAT "+t+" parent="+c.getSuperclass());
-                for(var m:c.getMethods())if(m.getName().matches("onCreateView|onViewCreated|onBindViewHolder|onBindItemView")||
-                  (t.contains("Session") && m.getParameterTypes().size()==2&&m.getParameterTypes().get(1).toString().equals("I")))System.out.println("CHATMETHOD "+m);
+            boolean ui=t.contains("/im/chatlist/")||t.contains("/im/sdk/chat/")||t.contains("/im/chatroom/")||t.contains("/im/chat/")||t.contains("/im/ui/chat/")||t.contains("/im/messagelist/")||t.contains("/im/inbox/")||t.contains("/im/impl/");
+            if(ui && t.matches(".*(Fragment|ViewHolder|VH|Cell|Activity|PowerPage);")) System.out.println("IM "+t+" "+c.getSuperclass());
+            if(ui && t.contains("/ui/") && t.contains("chat") && (t.endsWith("Assem;")||t.endsWith("Component;")))System.out.println("CHATUI "+t);
+            if(t.endsWith("/RecyclerView$Adapter;")||t.endsWith("/InboxShellFragment;")||
+               t.equals("Landroidx/fragment/app/Fragment;")||t.endsWith("SessionListBaseVH;")||t.equals("LX/0vZB;")){
+               info(c);
+               for(var m:c.getMethods()) if(m.getName().matches("onViewCreated|bindViewHolder|performViewCreated|onCreateView")) dump(m);
             }
-            if(t.matches("LX/(0KHe|18Kc);|.*(MainPageBusinessAssem|HomepageViewPagerAssem|BaseCommentCell);")){
-                for(var m:c.getMethods()){
-                    if(m.getImplementation()==null)continue;
-                    if(t.endsWith("BaseCommentCell;")){
-                        if(m.getParameterTypes().size()==1 && m.getReturnType().equals("V")){
-                            for(var i:m.getImplementation().getInstructions())if(i instanceof ReferenceInstruction ref && ref.getReference() instanceof StringReference str && str.getString().equals("comment_panel")){dump(m);break;}
-                        }
-                    } else if(t.endsWith("MainPageBusinessAssem;")){
-                        if(m.getName().matches("showBottomTab|onViewCreated"))dump(m);
-                        else for(var i:m.getImplementation().getInstructions()) if(i instanceof ReferenceInstruction ref && ref.getReference().toString().contains("setBackgroundColor")){dump(m);break;}
-                    } else if(m.getName().matches("onViewCreated|LIZ"))dump(m);
-                }
-            }
+            if(t.contains("Chat") && t.endsWith("Fragment;"))for(var m:c.getMethods())if(m.getName().equals("onCreateView"))System.out.println("CHATS "+m);
         }
     }
 }
