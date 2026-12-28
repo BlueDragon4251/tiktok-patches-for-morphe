@@ -532,7 +532,7 @@ public final class ThemeRealtimeUiGuard {
                 View decor = owner.getWindow().getDecorView();
                 if (!decor.isAttachedToWindow() || !themeActive(decor)) return;
                 if (!ThemeNativeTargets.hasChat(decor)) ThemePanelContrast.apply(decor);
-                ThemePanelContrast.visible(decor);
+                ThemePanelContrast.refreshRoot(decor);
             } catch (Throwable ignored) { }
         };
         boolean sidebarActive;
@@ -601,7 +601,7 @@ public final class ThemeRealtimeUiGuard {
                     if (now >= nextPanelScan && (dirty || now >= nextPanelScan + 720)) {
                         nextPanelScan = now + 280;
                         if (!chat) ThemePanelContrast.apply(root);
-                        ThemePanelContrast.visible(root);
+                        ThemePanelContrast.refreshRoot(root);
                         if (!chat && name.endsWith(".DetailActivity") && root instanceof ViewGroup) {
                             FeedOverlayContrast.refresh((ViewGroup) root);
                         }

@@ -2,6 +2,16 @@ package app.morphe.extension.tiktok.theme;
 
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.view.ViewTreeObserver;
 import android.text.Layout;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
@@ -24,15 +34,34 @@ final class FeedOverlayContrast {
     private static final Map<TextView, Style> STYLES = new WeakHashMap<>();
     private static final Map<View, LayoutStyle> LAYOUTS = new WeakHashMap<>();
 
+    private static final Map<View, Watch> WATCHED = new WeakHashMap<>();
+    private static final Map<View, Dimmed> DIMMED = new WeakHashMap<>();
+
     private FeedOverlayContrast() { }
 
+    static void friends(ViewGroup header) {
+        // Only the header gets a scrim, never the avatars or full-screen pager.
+        Shade.apply(header, 1);
+    }
+
     static void beforeDraw(ViewGroup pager) {
-        if (homePager(pager)) refresh(pager);
+        // In 48.4.2 the strip is a sibling of the feed pager, not its child.
+        if (pager.getId() == 0x7f0a9b0f && pager.getParent() instanceof ViewGroup
+                && ((ViewGroup) pager.getParent()).getId() == 0x7f0a2d3a) {
+            refresh((ViewGroup) pager.getParent());
+        } else if (homePager(pager)) refresh(pager);
     }
 
     // DetailActivity uses the same feed cells for offline videos but has no home pager.
     static void refresh(ViewGroup pager) {
         if ("default".equals(ThemeStateStore.currentPreset(pager.getContext()))) {
+            for (Watch watch : WATCHED.values()) watch.remove();
+            WATCHED.clear();
+            for (Map.Entry<View, Dimmed> entry : DIMMED.entrySet()) {
+                View v = entry.getKey();
+                if (v != null) entry.getValue().restore(v);
+            }
+            DIMMED.clear();
             for (Map.Entry<View, Shade> entry : SHADES.entrySet()) {
                 View target = entry.getKey();
                 if (target != null) entry.getValue().restore(target);
@@ -87,6 +116,7 @@ final class FeedOverlayContrast {
             switch (id) {
                 case 0x7f0a9133: // tv_post_time is also a sibling of the author row
                 case 0x7f0a1a04: // h9m holds the anonymous translation action
+                case 0x7f0a425a: // osq, FeedBottomLabelLayout
                 case 0x7f0a2b73: // ki9, disclosure
                 case 0x7f0a9878: // video_caption_layout, auto captions
                 case 0x7f0a2baa: // feed_multi_tag_layout, including content disclosures
@@ -132,12 +162,31 @@ final class FeedOverlayContrast {
             // The generic wxg id also appears on sheets and the root of DetailActivity.
             int role = id == 0x7f0a6dd0 && !"InteractLinearLayout".equals(view.getClass().getSimpleName())
                     ? 0 : role(parentRole, id);
-            if (role == TABS && id == 0x7f0a6d86) Shade.apply(view, 1);
-            if (role == LABEL && (id == 0x7f0a2b73 || id == 0x7f0a1a04 || id == 0x7f0a9133)) Shade.apply(view, 0);
+            if (role == TABS && id == 0x7f0a6d86 && view instanceof ViewGroup) {
+                Shade.apply(view, 1);
+                Watch.install((ViewGroup) view, TABS);
+            }
+            if (parentRole == VIDEO && id == 0x7f0a3bec && view instanceof ViewGroup) {
+                Watch.install((ViewGroup) view, VIDEO); // nl8: disclosure, author, caption, translation
+            }
+            if (parentRole == VIDEO && id == 0x7f0a3bf0 && view instanceof ViewGroup) {
+                Shade.apply(view, 3);
+                Watch.install((ViewGroup) view, ACTIONS);
+            }
+            if (role == TABS && (id == android.R.id.text1 || "X.06O4".equals(view.getClass().getName())
+                    || "X.06P8".equals(view.getClass().getName()))) liftAlpha(view);
+            if (role == LABEL && view instanceof TextView) {
+                liftAlpha(view);
+                if (withinCaptions(view)) Shade.apply(view, 0);
+            }
+            if (role == LABEL && (id == 0x7f0a2b73 || id == 0x7f0a9133 || id == 0x7f0a88ef
+                    || id == 0x7f0a2baa || (view instanceof TextView && id == View.NO_ID
+                    && group.getParent() instanceof View && group.getParent().getParent() instanceof View
+                    && ((View) group.getParent().getParent()).getId() == 0x7f0a1a04))) Shade.apply(view, 0);
             if (id == 0x7f0a3252 && view.getParent() instanceof View && ((View) view.getParent()).getId() == 0x7f0a9a4f
                     && view.getHeight() > 0 && view.getHeight() < group.getHeight() / 2) Shade.apply(view, 2);
             if (view instanceof ViewGroup) {
-                if (id != 0x7f0a2d2e && !ThemeNativeTargets.isOwned(view)) {
+                if (id != 0x7f0a2d2e && id != 0x7f0a29c6 && !ThemeNativeTargets.isOwned(view)) {
                     apply((ViewGroup) view, role, depth + 1);
                 }
             } else if (view instanceof TextView && (role == LABEL ||
@@ -157,9 +206,124 @@ final class FeedOverlayContrast {
         }
     }
 
+    private static boolean withinCaptions(View view) {
+        for (int i = 0; i < 7 && view != null; i++) {
+            if (view.getId() == 0x7f0a9878) return true;
+            view = view.getParent() instanceof View ? (View) view.getParent() : null;
+        }
+        return false;
+    }
+
+    private static void liftAlpha(View view) {
+        float alpha = view.getAlpha();
+        if (alpha >= 0.4f && alpha < 1f) {
+            Dimmed saved = DIMMED.get(view);
+            if (saved == null) {
+                saved = new Dimmed();
+                DIMMED.put(view, saved);
+                view.addOnAttachStateChangeListener(saved);
+            }
+            saved.alpha = alpha;
+            view.setAlpha(1f);
+        }
+    }
+
+    private static final class Dimmed implements View.OnAttachStateChangeListener {
+        float alpha;
+        void restore(View view) {
+            view.removeOnAttachStateChangeListener(this);
+            if (view.getAlpha() == 1f) view.setAlpha(alpha);
+        }
+        @Override public void onViewAttachedToWindow(View view) { }
+        @Override public void onViewDetachedFromWindow(View view) {
+            DIMMED.remove(view);
+            restore(view);
+        }
+    }
+
+    // Only rescan the three confirmed overlay subtrees at draw time. Never walk the
+    // decor from a listener: the same window can contain comments and other sheets.
+    private static final class Watch implements ViewTreeObserver.OnPreDrawListener,
+            View.OnAttachStateChangeListener {
+        final WeakReference<ViewGroup> ref;
+        final int role;
+
+        Watch(ViewGroup view, int role) {
+            ref = new WeakReference<>(view);
+            this.role = role;
+        }
+
+        static void install(ViewGroup view, int role) {
+            if (WATCHED.containsKey(view) || !view.isAttachedToWindow()) return;
+            Watch watch = new Watch(view, role);
+            view.getViewTreeObserver().addOnPreDrawListener(watch);
+            view.addOnAttachStateChangeListener(watch);
+            WATCHED.put(view, watch);
+        }
+
+        @Override public boolean onPreDraw() {
+            try {
+                ViewGroup view = ref.get();
+                if (view == null || !view.isShown()) return true;
+                if ("default".equals(ThemeStateStore.currentPreset(view.getContext()))) {
+                    refresh(view);
+                } else {
+                    if (role == TABS) Shade.apply(view, 1);
+                    if (role == ACTIONS) Shade.apply(view, 3);
+                    apply(view, role, 0);
+                }
+            } catch (Throwable ignored) { }
+            return true;
+        }
+
+        void remove() {
+            View view = ref.get();
+            if (view == null) return;
+            view.removeOnAttachStateChangeListener(this);
+            ViewTreeObserver observer = view.getViewTreeObserver();
+            if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+        }
+
+        @Override public void onViewAttachedToWindow(View view) { }
+        @Override public void onViewDetachedFromWindow(View view) {
+            WATCHED.remove(view);
+            remove();
+        }
+    }
+
+    // nlb spans the video width, but its four glyphs occupy only the trailing 64dp.
+    // Paint behind the controls. Leave likes, saves, avatars and their state colors intact.
+    private static final class ActionShade extends Drawable {
+        final Paint paint = new Paint();
+        final float width;
+        ActionShade(View view) { width = view.getResources().getDisplayMetrics().density * 100f; }
+        @Override protected void onBoundsChange(Rect bounds) {
+            float span = Math.min(width, bounds.width() * 0.30f);
+            if (span <= 0f) return;
+            Shader horizontal = new LinearGradient(bounds.right - span, 0, bounds.right, 0,
+                    new int[] {0, 0x43000000, 0x96000000, 0x8c000000},
+                    new float[] {0, 0.32f, 0.68f, 1}, Shader.TileMode.CLAMP);
+            if (android.os.Build.VERSION.SDK_INT >= 28 && bounds.height() > 0) {
+                Shader mask = new LinearGradient(0, bounds.top, 0, bounds.bottom,
+                        new int[] {0, Color.BLACK, Color.BLACK, 0},
+                        new float[] {0, 0.19f, 0.84f, 1}, Shader.TileMode.CLAMP);
+                horizontal = new android.graphics.ComposeShader(horizontal, mask, android.graphics.PorterDuff.Mode.DST_IN);
+            }
+            paint.setShader(horizontal);
+        }
+        @Override public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            canvas.drawRect(Math.max(b.left, b.right - width), b.top, b.right, b.bottom, paint);
+        }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
+        @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); invalidateSelf(); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
     // Never paint title_bar_container itself. It is the size of the whole player.
     private static final class Shade implements View.OnAttachStateChangeListener {
-        android.graphics.drawable.Drawable nativeValue, applied;
+        Drawable nativeValue, applied;
+        ColorStateList nativeTint;
 
         static void apply(View view, int type) {
             Shade s = SHADES.get(view);
@@ -167,31 +331,45 @@ final class FeedOverlayContrast {
                 s = new Shade();
                 SHADES.put(view, s);
                 view.addOnAttachStateChangeListener(s);
-            } else if (view.getBackground() == s.applied) return;
+            } else if (view.getBackground() == s.applied) {
+                if (view.getBackgroundTintList() != null) {
+                    s.nativeTint = view.getBackgroundTintList();
+                    view.setBackgroundTintList(null);
+                }
+                return;
+            }
             s.nativeValue = view.getBackground();
-            android.graphics.drawable.GradientDrawable fill;
-            if (type == 2) {
+            s.nativeTint = view.getBackgroundTintList();
+            Drawable fill;
+            if (type == 3) {
+                fill = new ActionShade(view);
+            } else if (type == 2) {
                 fill = new android.graphics.drawable.GradientDrawable(
                         android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{0x00000000, 0x70000000, 0xB5000000});
+                        new int[]{0x00000000, 0x85000000, 0xBB000000});
             } else if (type == 1) {
                 fill = new android.graphics.drawable.GradientDrawable(
                         android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{0xb5000000, 0x9a000000, 0x85000000, 0x08000000});
+                        new int[]{0x99000000, 0xb8000000, 0xb3000000, 0x53000000});
             } else {
-                fill = new android.graphics.drawable.GradientDrawable();
-                fill.setColor(0x9c000000);
-                fill.setCornerRadius(4 * view.getResources().getDisplayMetrics().density);
+                GradientDrawable label = new GradientDrawable();
+                label.setColor(0xa6000000);
+                label.setCornerRadius(4 * view.getResources().getDisplayMetrics().density);
+                fill = label;
             }
             int l = view.getPaddingLeft(), t = view.getPaddingTop(), r = view.getPaddingRight(), b = view.getPaddingBottom();
             view.setBackground(s.applied = fill);
+            if (s.nativeTint != null) view.setBackgroundTintList(null);
             if (l != view.getPaddingLeft() || t != view.getPaddingTop() || r != view.getPaddingRight()
                     || b != view.getPaddingBottom()) view.setPadding(l, t, r, b);
         }
 
         void restore(View view) {
             view.removeOnAttachStateChangeListener(this);
-            if (view.getBackground() == applied) view.setBackground(nativeValue);
+            if (view.getBackground() == applied) {
+                view.setBackground(nativeValue);
+                if (nativeTint != null && view.getBackgroundTintList() == null) view.setBackgroundTintList(nativeTint);
+            }
         }
 
         @Override public void onViewAttachedToWindow(View view) { }

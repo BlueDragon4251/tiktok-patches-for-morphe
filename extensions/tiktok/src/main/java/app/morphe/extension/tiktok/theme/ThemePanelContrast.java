@@ -56,6 +56,18 @@ final class ThemePanelContrast {
     static void search(View root) { run(root, Area.SEARCH); }
     // The pager retains off-screen trees. Walk visible hosts, then only these 48.4.2
     // subtrees. In particular, never infer what a chat row is from its contents.
+    private static final WeakHashMap<View, Long> SCANS = new WeakHashMap<>();
+
+    // Native targets and the active sheet observer survive SplashActivity decor recreation.
+    static void refreshRoot(View root) {
+        if (root == null || !root.isAttachedToWindow()) return;
+        long now = SystemClock.uptimeMillis();
+        Long until = SCANS.get(root);
+        if (until != null && until > now) return;
+        SCANS.put(root, now + 280);
+        visible(root);
+    }
+
     static void visible(View root) {
         try {
             if (root == null || !root.isShown()) return;
@@ -64,7 +76,16 @@ final class ThemePanelContrast {
                 return;
             }
             ThemePanelContrast panel = new ThemePanelContrast(root.getContext());
-            panel.hosts(root, 0);
+            // The chat and search overlays are siblings of the pager. Other pages can
+            // retain thousands of views (and consume a recursive scan's visit budget).
+            int[] targets = {0x7f0a1523, 0x7f0a4b47, 0x7f0a29ed, 0x7f0a2ef2, 0x7f0a2d3a, 0x7f0a2f69};
+            for (int id : targets) {
+                try {
+                    View hit = root.findViewById(id);
+                    if (panel.onscreen(hit)) panel.hosts(hit, 0);
+                } catch (RuntimeException | LinkageError ignored) { }
+            }
+            if (root.findViewById(0x7f0a3be4) != null) panel.playlists(root, 0);
         } catch (RuntimeException | LinkageError ignored) { }
     }
 
@@ -74,11 +95,28 @@ final class ThemePanelContrast {
         return view != null && view.isShown() && view.getAlpha() > 0 && view.getGlobalVisibleRect(bounds);
     }
 
+    private void playlists(View node, int depth) {
+        if (remaining-- <= 0 || depth > 42 || !(node instanceof ViewGroup)
+                || node.getVisibility() != View.VISIBLE || node instanceof WebView) return;
+        if (node.getId() == 0x7f0a3be4) {
+            hosts(node, 0);
+            return;
+        }
+        if (node.getId() == 0x7f0a1523 || node.getId() == 0x7f0a2d2e
+                || node.getId() == 0x7f0a29ed || node.getId() == 0x7f0a2ef2) return;
+        ViewGroup group = (ViewGroup) node;
+        for (int i = 0; i < group.getChildCount() && remaining > 0; i++) playlists(group.getChildAt(i), depth + 1);
+    }
+
     private void hosts(View node, int depth) {
         if (remaining-- <= 0 || depth > 54 || !(node instanceof ViewGroup)
                 || node.getVisibility() != View.VISIBLE || node.getAlpha() == 0f || node instanceof WebView) return;
         ViewGroup group = (ViewGroup) node;
         int id = node.getId();
+        if (id == 0x7f0a2f69) {
+            friends(group);
+            return;
+        }
         if (id == 0x7f0a2d3a && onscreen(node) && group.findViewById(0x7f0a8624) != null) {
             // The tab strip is a sibling of the video pager in the 48.4.2 hierarchy.
             FeedOverlayContrast.refresh(group);
@@ -120,10 +158,57 @@ final class ThemePanelContrast {
             }
             return;
         }
-        if (id == 0x7f0a2d2e || id == 0x7f0a69bc) return;
-        for (int i = group.getChildCount() - 1; i >= 0 && remaining > 0; i--) {
-            hosts(group.getChildAt(i), depth + 1);
+
+    }
+
+    private void friends(ViewGroup header) {
+        View tabs = header.findViewById(0x7f0a802b);
+        View actions = header.findViewById(0x7f0a165a);
+        if (tabs == null || actions == null || header.findViewById(0x7f0a1627) == null) return;
+        View title = tabs.findViewById(0x7f0a8046);
+        View search = actions.findViewById(0x7f0a36ff);
+        if (!(title instanceof TextView) || !(search instanceof ImageView)) return;
+        ink((TextView) title, Color.WHITE);
+        shadow((TextView) title);
+        icon((ImageView) search, true, Color.WHITE);
+        FeedOverlayContrast.friends(header);
+        View root = header.getRootView();
+        View fill = root.findViewById(0x7f0a23f8); // j4h under the app's bottom navigation
+        View bar = root.findViewById(0x7f0a4c3e);
+        if (fill != null && bar != null && fill.getWidth() == bar.getWidth()
+                && fill.getHeight() > 0 && fill.getHeight() < root.getHeight() / 8
+                && fill.getBottom() == root.getHeight()) plane(fill);
+        View panel = header.getParent() instanceof View ? (View) header.getParent() : null;
+        View pager = panel == null ? null : panel.findViewById(0x7f0a9a26);
+        if (pager instanceof ViewGroup && pager.findViewById(0x7f0a19f8) != null) {
+            FeedOverlayContrast.refresh((ViewGroup) pager);
         }
+    }
+
+    // On the A56 the sort menu is part of the window, outside ku8. It may have
+    // two or four choices. No fixed title or language is required.
+    static void sortMenu(View root) {
+        View host = root.findViewById(0x7f0a1b9d);
+        if (host == null || !host.isShown() || !(host.getParent() instanceof View)
+                || ((View) host.getParent()).getId() != 0x7f0a6db9) return;
+        View box = host.findViewById(0x7f0a10e0);
+        if (box == null || !box.isShown() || box.getWidth() > root.getWidth() * .8f) return;
+        View content = box.findViewById(0x7f0a1b1d);
+        if (!(content instanceof ViewGroup)) return;
+        ThemePanelContrast panel = new ThemePanelContrast(root.getContext());
+        panel.tintBacking(box);
+        panel.sortRows(content, 0);
+    }
+
+    private void sortRows(View view, int depth) {
+        if (depth > 10 || view.getVisibility() != View.VISIBLE) return;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            if ("RadiusLayout".equals(view.getClass().getSimpleName())) plane(view);
+            else tintBacking(view);
+            for (int i = 0; i < Math.min(group.getChildCount(), 8); i++) sortRows(group.getChildAt(i), depth + 1);
+        } else if (view instanceof TextView) ink((TextView) view, text);
+        else if (view instanceof ImageView) icon((ImageView) view, true);
     }
 
     private void playlist(ViewGroup strip, int depth) {
@@ -265,6 +350,22 @@ final class ThemePanelContrast {
         field.setHintTextColor(state.hint = ColorStateList.valueOf(secondary));
     }
 
+    // PopupWindow can be non-focusable, or use an application context even when
+    // displayed by the activity. Only opt in to known control groups.
+    static void popup(View owner) {
+        if (Build.VERSION.SDK_INT < 29 || !owner.isAttachedToWindow()
+                || "default".equals(ThemeStateStore.currentPreset(owner.getContext()))) return;
+        try {
+            for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+                if (window == owner || !window.isShown() || !window.isAttachedToWindow()
+                        || !owner.getContext().getPackageName().equals(window.getContext().getPackageName())) continue;
+                if (!searchSheet(owner, window)) {
+                    shareControls(window);
+                }
+            }
+        } catch (RuntimeException | LinkageError ignored) { }
+    }
+
     // The small search sheet uses a self-painted two-row list with no TextViews.
     // Require both the search host and its compact sheet, never transform other dialogs.
     static boolean searchSheet(View owner, View window) {
@@ -342,11 +443,23 @@ final class ThemePanelContrast {
                     shareControls(window);
                     return;
                 }
+                if ("Mit Medien".equals(title) || "With media".equals(title)) {
+                    ThemePanelContrast panel = new ThemePanelContrast(window.getContext());
+                    for (View parent = view; parent != null && parent != window; ) {
+                        if (parent.getWidth() > 0 && parent.getHeight() > view.getHeight() * 2
+                                && parent.getHeight() < window.getRootView().getResources().getDisplayMetrics().heightPixels * .55f) {
+                            panel.tintBacking(parent);
+                        }
+                        parent = parent.getParent() instanceof View ? (View) parent.getParent() : null;
+                    }
+                    run(window, Area.DIALOG);
+                    return;
+                }
                 if ("Willkommen im MINT-Feed".equals(title) || "Welcome to the STEM feed".equals(title)
                         || "Dein Avatar, dein Style".equals(title)
                         || "Automatische Anpassung aktivieren".equals(title)
                         || "Abonnieren, um Updates per E-Mail zu erhalten?".equals(title)
-                        || "Feedback".equals(title) || "Mit Medien".equals(title) || "With media".equals(title)) {
+                        || "Feedback".equals(title)) {
                     run(window, Area.DIALOG);
                     return;
                 }
@@ -641,7 +754,9 @@ final class ThemePanelContrast {
         view.setTextColor(saved.label);
     }
 
-    private void icon(ImageView view, boolean force) {
+    private void icon(ImageView view, boolean force) { icon(view, force, text); }
+
+    private void icon(ImageView view, boolean force, int text) {
         ColorStateList tint = view.getImageTintList();
         Saved saved = CHANGES.get(view);
         boolean ours = saved != null && saved.icon != null && saved.icon == tint;

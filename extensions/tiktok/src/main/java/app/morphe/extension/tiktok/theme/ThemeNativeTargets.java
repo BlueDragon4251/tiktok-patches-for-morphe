@@ -235,6 +235,10 @@ public final class ThemeNativeTargets {
             if (view == null) return;
             String preset = ThemeStateStore.currentPreset(view.getContext());
             boolean enabled = !"default".equals(preset);
+            if (enabled && (kind == CHAT || kind == NAV || kind == SEARCH || kind == PROFILE)) {
+                if (kind == PROFILE && view.isAttachedToWindow()) ProfileContrast.observe(view.getRootView(), false);
+                ThemePanelContrast.refreshRoot(view.getRootView());
+            }
             if (palette != null) {
                 if (enabled) palette.refresh(view.getContext(), preset);
                 else palette.restore();

@@ -23,7 +23,7 @@ import java.util.WeakHashMap;
 
 /** One observer for each attached feed or dialog decor. No matching on text or user input. */
 final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
-        ViewTreeObserver.OnGlobalLayoutListener, View.OnAttachStateChangeListener {
+        ViewTreeObserver.OnGlobalLayoutListener, ViewTreeObserver.OnWindowFocusChangeListener, View.OnAttachStateChangeListener {
     private static final Map<View, WeakReference<CommentSurface>> WINDOWS = new WeakHashMap<>();
     private final Map<View, Saved> saved = new WeakHashMap<>();
     private final Rect visible = new Rect();
@@ -31,7 +31,7 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
     private ViewTreeObserver observer;
     private ViewGroup sheet;
     private boolean dirty = true;
-    private long nextCheck, nextPalette;
+    private long nextCheck, nextPalette, nextDialog;
     private int budget;
     private String preset;
     private int surface, input, text, secondary;
@@ -58,6 +58,7 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
         observer = current;
         current.addOnPreDrawListener(this);
         current.addOnGlobalLayoutListener(this);
+        current.addOnWindowFocusChangeListener(this);
         // A dialog discovered after its first draw may already be idle.
         view.postInvalidateOnAnimation();
     }
@@ -66,16 +67,49 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
         if (observer != null && observer.isAlive()) {
             observer.removeOnPreDrawListener(this);
             observer.removeOnGlobalLayoutListener(this);
+            observer.removeOnWindowFocusChangeListener(this);
         }
         observer = null;
+        window.removeCallbacks(afterLayout);
+        posted = false;
         restore();
     }
 
-    @Override public void onGlobalLayout() { dirty = true; }
+    private boolean posted;
+    private final Runnable afterLayout = this::finishLayout;
+
+    private void finishLayout() {
+        posted = false;
+        if (!window.isAttachedToWindow() || !window.isShown()) return;
+        if (sheet == null) ThemePanelContrast.visible(window);
+    }
+
+    @Override public void onGlobalLayout() {
+        dirty = true;
+        if (!posted) {
+            posted = true;
+            window.postDelayed(afterLayout, 320L);
+        }
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        if (focused || android.os.Build.VERSION.SDK_INT < 29) return;
+        window.postDelayed(() -> ThemePanelContrast.popup(window), 160);
+        window.postDelayed(() -> ThemePanelContrast.popup(window), 600);
+    }
 
     @Override public boolean onPreDraw() {
         try {
-            if (window.isShown()) refresh();
+            if (window.isShown()) {
+                boolean layoutChanged = dirty;
+                refresh();
+                if (sheet == null) ThemePanelContrast.refreshRoot(window);
+                long now = SystemClock.uptimeMillis();
+                if (sheet != null && (layoutChanged || now >= nextDialog)) {
+                    nextDialog = now + 150;
+                    ThemePanelContrast.sortMenu(window);
+                }
+            }
         } catch (RuntimeException | LinkageError ignored) { }
         return true;
     }
@@ -219,7 +253,25 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
             case 0x7f0a8fc4: // tv_like_count
                 if (view instanceof TextView) label((TextView) view, secondary, false);
                 break;
-            case 0x7f0a09f7: // e9k, close
+            case 0x7f0a09f7: // e9k, close. Its native circular backing is also white.
+                backdrop(view);
+                if (view instanceof ImageView) closeButton((ImageView) view);
+                break;
+            case 0x7f0a3fb8: // neutral thumbs and heart outlines
+            case 0x7f0a3eaa:
+            case 0x7f0a3f45:
+            case 0x7f0a418f:
+            case 0x7f0a40ff:
+                if (view.isSelected() || view.isActivated()) {
+                    Saved old = saved.remove(view);
+                    if (old != null) old.restore(view);
+                } else if (view instanceof ImageView) {
+                    ImageView mark = (ImageView) view;
+                    ColorStateList colors = mark.getImageTintList();
+                    int tint = colors == null ? 0 : colors.getColorForState(view.getDrawableState(), colors.getDefaultColor());
+                    if (Math.max(Color.red(tint), Math.max(Color.green(tint), Color.blue(tint))) < 155) control(mark);
+                }
+                break;
             case 0x7f0a7fab: // switch_sort
             case 0x7f0a39d8: // n7u
             case 0x7f0a39cf: // n7l
@@ -298,6 +350,39 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
         }
     }
 
+    private void closeButton(ImageView image) {
+        Saved state = state(image);
+        if (state.close == null || image.getDrawable() != state.close) {
+            state.nativeClose = image.getDrawable();
+            image.setImageDrawable(state.close = new Cross(image));
+        }
+        control(image);
+    }
+
+    // The light close icon is a composite disc and glyph. Applying a single
+    // SRC_IN tint to that disc erases the cross. Keep its original click target.
+    private static final class Cross extends Drawable {
+        final android.graphics.Paint ink = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final int side;
+        Cross(View view) {
+            side = Math.max(1, Math.round(28 * view.getResources().getDisplayMetrics().density));
+            ink.setColor(Color.WHITE);
+            ink.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            ink.setStrokeWidth(side * .075f);
+        }
+        @Override public void draw(android.graphics.Canvas canvas) {
+            Rect r = getBounds();
+            float x = r.exactCenterX(), y = r.exactCenterY(), d = Math.min(r.width(), r.height()) * .195f;
+            canvas.drawLine(x-d,y-d,x+d,y+d,ink);
+            canvas.drawLine(x-d,y+d,x+d,y-d,ink);
+        }
+        @Override public int getIntrinsicHeight() { return side; }
+        @Override public int getIntrinsicWidth() { return side; }
+        @Override public void setAlpha(int alpha) { ink.setAlpha(alpha); invalidateSelf(); }
+        @Override public void setColorFilter(ColorFilter filter) { ink.setColorFilter(filter); invalidateSelf(); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
     private void control(ImageView image) {
         Saved s = state(image);
         if (image.getColorFilter() != icon) {
@@ -314,7 +399,7 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
     }
 
     private static final class Saved {
-        Drawable background;
+        Drawable background, nativeClose, close;
         ColorDrawable plane;
         ColorStateList appliedBackdrop, backgroundTint, originalText, appliedText, originalHint, appliedHint;
         ColorStateList originalTint, appliedTint;
@@ -336,6 +421,7 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
                 ImageView image = (ImageView) view;
                 if (appliedFilter != null && image.getColorFilter() == appliedFilter) image.setColorFilter(originalFilter);
                 if (appliedTint != null && image.getImageTintList() == appliedTint) image.setImageTintList(originalTint);
+                if (close != null && image.getDrawable() == close) image.setImageDrawable(nativeClose);
             }
         }
     }

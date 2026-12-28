@@ -50,6 +50,10 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         String owner = activity.getClass().getName();
         boolean editing = owner.equals("com.ss.android.ugc.profile.business.ur.ui.ProfileEditActivity");
         if (!editing && !owner.equals("com.ss.android.ugc.aweme.splash.SplashActivity")) return;
+        observe(window, editing);
+    }
+
+    static void observe(View window, boolean editing) {
         try {
             WeakReference<ProfileContrast> known = WINDOWS.get(window);
             ProfileContrast listener = known == null ? null : known.get();
@@ -122,6 +126,17 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         nextCheck = now + 180;
         budget = 640;
         if (editing) edit(scope, 0, false);
+        else if (scope.getId() == 0x7f0a64fe) {
+            ViewGroup content = publicContent(scope);
+            if (content == null) {
+                restore();
+                return;
+            }
+            // The profile reached by swiping from a video has its own TUX header.
+            // Reuse the native header owner for both planes, icons and default restoration.
+            ThemeNativeTargets.header(direct(scope, 0x7f0a5249));
+            profile(content, 0);
+        }
         else profile(scope, 0);
     }
 
@@ -145,6 +160,20 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         return null;
     }
 
+    private static ViewGroup publicContent(ViewGroup root) {
+        // A public profile has sibling rs0 and hdd under v_f. The owner's profile
+        // nests them inside another layout and has a different name control.
+        View bar = direct(root, 0x7f0a5249);
+        View body = direct(root, 0x7f0a1ab4);
+        if (!(bar instanceof ViewGroup) || !(body instanceof ViewGroup)
+                || direct((ViewGroup) bar, 0x7f0a5268) == null) return null;
+        View refresh = direct((ViewGroup) body, 0x7f0a69fc);
+        if (!(refresh instanceof ViewGroup)) return null;
+        View content = direct((ViewGroup) refresh, 0x7f0a6f4e);
+        if (!(content instanceof ViewGroup) || direct((ViewGroup) content, 0x7f0a6501) == null) return null;
+        return (ViewGroup) content;
+    }
+
     private ViewGroup locate(View view, int depth) {
         if (budget-- <= 0 || depth > 24 || !(view instanceof ViewGroup)
                 || view.getVisibility() != View.VISIBLE || view.getAlpha() == 0 || view instanceof WebView) return null;
@@ -152,6 +181,9 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         int id = view.getId();
         if (editing && id == 0x7f0a6dd0 && direct(group, 0x7f0a2f56) != null
                 && group.findViewById(0x7f0a651d) != null) return group; // wxg -> l95 -> va_
+        if (!editing && id == 0x7f0a64fe && publicContent(group) != null) {
+            return group.getGlobalVisibleRect(visible) ? group : null;
+        }
         if (!editing && id == 0x7f0a6f4e && direct(group, 0x7f0a6501) != null
                 && group.getGlobalVisibleRect(visible)) return group; // x7s -> v_i
         if (id == 0x7f0a187f || id == 0x7f0a1523 || id == 0x7f0a9cf2 || id == 0x7f0a6f64) return null;
@@ -207,6 +239,34 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
                 && (id == 0x7f0a3731 || id == 0x7f0a3d41 || id == View.NO_ID)) control((ImageView) view);
     }
 
+    private void publicTabs(ViewGroup node, int depth) {
+        if (depth > 8 || node.getVisibility() != View.VISIBLE) return;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            View v = node.getChildAt(i);
+            if (v instanceof ViewGroup) publicTabs((ViewGroup) v, depth + 1);
+            else if (v instanceof ImageView && (v.getId() == 0x7f0a36a5 || v.getId() == 0x7f0a0320)) {
+                control((ImageView) v); // mlp, cz9
+            }
+        }
+    }
+
+    private void playlists(ViewGroup row) {
+        View list = direct(row, 0x7f0a6261); // nrf -> usc
+        if (!(list instanceof ViewGroup)) return;
+        ViewGroup items = (ViewGroup) list;
+        for (int i = 0; i < items.getChildCount(); i++) {
+            View item = items.getChildAt(i);
+            if (!(item instanceof ViewGroup)) continue;
+            View chip = direct((ViewGroup) item, 0x7f0a5b14); // teu
+            if (!(chip instanceof ViewGroup)) continue;
+            View symbol = direct((ViewGroup) chip, 0x7f0a5b13);
+            View title = direct((ViewGroup) chip, 0x7f0a5b15);
+            if (!(symbol instanceof ImageView) || !(title instanceof TextView)) continue;
+            control((ImageView) symbol);
+            label((TextView) title, text, false);
+        }
+    }
+
     private void profile(View view, int depth) {
         if (budget-- <= 0 || depth > 24 || view.getVisibility() != View.VISIBLE
                 || view instanceof WebView || view instanceof EditText) return;
@@ -214,16 +274,36 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         if (id == 0x7f0a0939 || id == 0x7f0a095c) return; // avatar
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
+            if (scope.getId() == 0x7f0a64fe) {
+                if (id == 0x7f0a6553) { // vbq: display name only; the handle is in a separate row.
+                    for (int i = 0; i < group.getChildCount(); i++) {
+                        View name = group.getChildAt(i);
+                        if (name instanceof TextView && name.getId() == View.NO_ID
+                                && "TuxTextView".equals(name.getClass().getSimpleName())) {
+                            label((TextView) name, text, false);
+                        }
+                    }
+                    return;
+                }
+                if (id == 0x7f0a847b) {
+                    publicTabs(group, 0);
+                    return;
+                }
+            }
             if (id == 0x7f0a647f && !view.getGlobalVisibleRect(visible)) return; // adjacent tab
             if (id == 0x7f0a98e0) { // video_info_container; keep thumbnail and gradient intact
                 View count = direct(group, 0x7f0a90f7);
                 if (count instanceof TextView) label((TextView) count, Color.WHITE, true);
                 return;
             }
-            if (id == 0x7f0a2b98) { // kj9: only the notice row and video metadata
+            if (id == 0x7f0a2b98) { // kj9: notice, public playlists and video metadata
                 for (int i = 0; i < group.getChildCount(); i++) {
                     View row = group.getChildAt(i);
                     if (!(row instanceof ViewGroup) || row.getVisibility() != View.VISIBLE) continue;
+                    if (scope.getId() == 0x7f0a64fe && row.getId() == 0x7f0a3cd2) {
+                        playlists((ViewGroup) row);
+                        continue;
+                    }
                     View info = direct((ViewGroup) row, 0x7f0a98e0);
                     if (info != null) {
                         profile(info, depth + 1);

@@ -222,6 +222,37 @@ public class ThemeRuntimeRegressionTest {
     }
 
     @Test
+    public void friendsTitleSearchAndNavigationInsetAreIndependentOfStoryImages() {
+        FrameLayout header = block(profile, 0x7f0a2f69);
+        FrameLayout tabs = block(header, 0x7f0a802b);
+        FrameLayout stories = block(header, 0x7f0a1627);
+        android.widget.TextView label = new android.widget.TextView(activity);
+        label.setId(0x7f0a8046);
+        label.setTextColor(Color.BLACK);
+        tabs.addView(label);
+        android.widget.ImageView search = new android.widget.ImageView(activity);
+        search.setId(0x7f0a36ff);
+        block(header, 0x7f0a165a).addView(search);
+        View nav = block(profile, 0x7f0a4c3e);
+        View inset = block(profile, 0x7f0a23f8);
+        inset.layout(0, decor.getHeight() - 48, nav.getWidth(), decor.getHeight());
+        inset.setBackgroundColor(Color.WHITE);
+        ThemePanelContrast.visible(decor);
+        assertEquals(Color.WHITE, label.getCurrentTextColor());
+        assertTrue(label.getShadowRadius() > 0);
+        assertNotNull(search.getColorFilter());
+        assertTrue(ThemePanelContrast.ownsPlane(inset));
+        assertNull(stories.getBackground());
+        ThemeStateStore.saveUserPreset(activity, "default");
+        ThemePanelContrast.visible(decor);
+        FeedOverlayContrast.refresh(profile);
+        assertEquals(Color.BLACK, label.getCurrentTextColor());
+        assertNull(search.getColorFilter());
+        assertNull(header.getBackground());
+        assertEquals(Color.WHITE, ((ColorDrawable) inset.getBackground()).getColor());
+    }
+
+    @Test
     public void playlistNeedsTheFullStripBeforeRecoloringAnonymousLabels() {
         FrameLayout strip = block(block(block(profile, 0x7f0a3be4), 0x7f0a19d9), 0x7f0a6dc1);
         android.widget.TextView label = new android.widget.TextView(activity);

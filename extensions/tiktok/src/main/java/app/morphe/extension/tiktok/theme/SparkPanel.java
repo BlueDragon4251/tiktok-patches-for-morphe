@@ -14,6 +14,8 @@ import android.view.WindowInsetsController;
 import android.webkit.WebView;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+import java.net.URI;
 import java.util.WeakHashMap;
 
 /** UI thread only. Spark also hosts unrelated pages, so the shared frame IDs alone never opt in. */
@@ -81,14 +83,70 @@ final class SparkPanel {
         View host = child(content, "0BED");
         if (host == null) return null;
         View browser = child(host, "WebKitView");
-        if (browser instanceof WebView) {
-            // Only match the renderer's title metadata. No document, URL, scripts or form fields.
-            CharSequence title = ((WebView) browser).getTitle();
-            if (title == null || title.length() == 0) title = activity.getTitle();
-            return centerTitle(title) ? frame : null;
-        }
+        if (browser != null) return activityCenter(activity, browser) ? frame : null;
         return Boolean.TRUE.equals(FROM_PREFERENCES.get(activity))
                 && keywordPanel(child(host, "0D60")) ? frame : null;
+    }
+
+    private static boolean activityCenter(Activity activity, View browser) {
+        // Never consult the initial SparkContext after the visible renderer navigates away.
+        // WebKitView can also be a wrapper, not an android.webkit.WebView.
+        String current = null;
+        try {
+            Object value = browser instanceof WebView ? ((WebView) browser).getUrl()
+                    : browser.getClass().getMethod("getUrl").invoke(browser);
+            if (value instanceof String) current = (String) value;
+        } catch (ReflectiveOperationException | RuntimeException ignored) { }
+        if (current != null && !current.isEmpty() && !"about:blank".equals(current)) {
+            return centerRoute(current);
+        }
+        if (sparkCenterRoute(activity)) return true;
+        CharSequence title = browser instanceof WebView ? ((WebView) browser).getTitle() : null;
+        return centerTitle(title == null || title.length() == 0 ? activity.getTitle() : title);
+    }
+
+    // The existing EnterActivityCenterAction.getSchema hook identifies the activity_center
+    // web bundle. Match the root page only, never a query, fragment, history or detail page.
+    private static boolean centerRoute(String url) {
+        int end = url.length();
+        int query = url.indexOf('?'), fragment = url.indexOf('#');
+        if (query >= 0) end = Math.min(end, query);
+        if (fragment >= 0) end = Math.min(end, fragment);
+        try {
+            URI route = URI.create(url.substring(0, end));
+            String host = route.getHost(), path = route.getRawPath();
+            if (!"https".equalsIgnoreCase(route.getScheme()) || host == null || path == null
+                    || route.getRawUserInfo() != null || (route.getPort() != -1 && route.getPort() != 443)) return false;
+            if (!host.equals("tiktok.com") && !host.endsWith(".tiktok.com")
+                    && !host.endsWith(".tiktokcdn.com") && !host.endsWith(".tiktokv.com")) return false;
+            return path.endsWith("/activity_center/index.html") || path.endsWith("/activity_center/")
+                    || path.endsWith("/activity_center") || path.endsWith("/activity_center.html");
+        } catch (IllegalArgumentException ignored) { return false; }
+    }
+
+    // Same typed SparkContext field used by the existing external-browser patch. Only
+    // a boolean leaves this method. No route, form values or page contents are retained.
+    private static boolean sparkCenterRoute(Activity activity) {
+        try {
+            for (Class<?> type = activity.getClass(); type != null && type != Activity.class; type = type.getSuperclass()) {
+                for (Field field : type.getDeclaredFields()) {
+                    if (!"com.bytedance.hybrid.spark.SparkContext".equals(field.getType().getName())) continue;
+                    field.setAccessible(true);
+                    Object context = field.get(activity);
+                    if (context == null) continue;
+                    for (Class<?> c = context.getClass(); c != null; c = c.getSuperclass()) {
+                        try {
+                            Field route = c.getDeclaredField("url");
+                            if (route.getType() != String.class) return false;
+                            route.setAccessible(true);
+                            String value = (String) route.get(context);
+                            return value != null && centerRoute(value);
+                        } catch (NoSuchFieldException ignored) { }
+                    }
+                }
+            }
+        } catch (IllegalAccessException | RuntimeException | LinkageError ignored) { }
+        return false;
     }
 
     private static boolean centerTitle(CharSequence title) {
