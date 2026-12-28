@@ -1,4 +1,6 @@
 /*
+ * Sticker coroutine injection adapted from:
+ * https://github.com/icysymmetra/tiktok-patches-for-morphe
  * Forked from:
  * https://gitlab.com/ReVanced/revanced-patches/-/blob/main/patches/src/main/kotlin/app/revanced/patches/tiktok/interaction/downloads/DownloadsPatch.kt
  */
@@ -107,7 +109,10 @@ val downloadsPatch = bytecodePatch(
         }
 
         val stickerPreviewBinderMethod = StickerPreviewBinderFingerprint.method
-        StickerPreviewSourceFingerprint.method.apply {
+        val inlinePreview = InlineStickerPreviewFingerprint.methodOrNull
+        val source = inlinePreview?.stickerPreviewSource()
+        val previewMethod = inlinePreview ?: StickerPreviewSourceFingerprint.method
+        previewMethod.apply {
             val bindCallIndices = implementation!!.instructions.withIndex()
                 .filter { (_, instruction) ->
                     instruction.getReference<MethodReference>()?.let { reference ->
@@ -140,11 +145,21 @@ val downloadsPatch = bytecodePatch(
                 if (previewTempRegister > 15 || sourceTempRegister > 15) {
                     throw app.morphe.patcher.patch.PatchException("Downloads: could not allocate low registers for sticker source association.")
                 }
+                val loadSource = if (source == null) {
+                    "move-object/from16 v$sourceTempRegister, p2"
+                } else {
+                    """
+                        move-object/from16 v$sourceTempRegister, p0
+                        iget-object v$sourceTempRegister, v$sourceTempRegister, ${source.struct}
+                        invoke-static {v$sourceTempRegister}, ${source.convert}
+                        move-result-object v$sourceTempRegister
+                    """.trimIndent()
+                }
                 addInstructions(
                     bindCallIndex,
                     """
                         move-object/from16 v$previewTempRegister, v$previewRegister
-                        move-object/from16 v$sourceTempRegister, p2
+                        $loadSource
                         invoke-static {v$previewTempRegister, v$sourceTempRegister}, $STICKER_EXTENSION_CLASS_DESCRIPTOR->registerStickerSource(Ljava/lang/Object;Ljava/lang/Object;)V
                     """,
                 )

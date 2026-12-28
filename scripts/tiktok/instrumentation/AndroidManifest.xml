@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.blueit.smoke">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="30" />
+    <application android:testOnly="true" android:allowBackup="false" />
+    <instrumentation android:name="dev.blueit.smoke.BlueITProbe"
+        android:targetPackage="com.zhiliaoapp.musically" />
+</manifest>

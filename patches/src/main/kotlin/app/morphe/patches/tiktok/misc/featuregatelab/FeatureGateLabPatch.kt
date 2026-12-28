@@ -167,14 +167,10 @@ val featureGateLabPatch = bytecodePatch(
         playerGetter.patchPlayerSettingBoundary()
 
         val activityCenter = mutableClassDefBy(ACTIVITY_CENTER_DESCRIPTOR)
+        // This hook only consumes the return value. The Uri parameter added after
+        // 46.7.3 does not participate in the bridge.
         val getSchema = activityCenter.methods.singleOrNull {
-            it.name == "getSchema" &&
-                it.returnType == "Ljava/lang/String;" &&
-                it.parameterTypes == listOf(
-                    "Ljava/lang/String;",
-                    "Ljava/lang/String;",
-                    "Ljava/lang/String;",
-                )
+            it.name == "getSchema" && it.returnType == "Ljava/lang/String;" && it.implementation != null
         } ?: throw PatchException("Feature Gate Lab Activity Center schema boundary not found")
         getSchema.patchActivityCenterSchema()
 
@@ -309,10 +305,10 @@ private fun MutableMethod.patchActivityCenterSchema() {
         }
         .asReversed()
         .forEach { (index, register) ->
-            addInstructions(
+            addInstructionsAtControlFlowLabel(
                 index,
                 """
-                    invoke-static {v$register}, $RUNTIME_DESCRIPTOR->transformActivityCenterSchema(Ljava/lang/String;)Ljava/lang/String;
+                    invoke-static/range {v$register .. v$register}, $RUNTIME_DESCRIPTOR->transformActivityCenterSchema(Ljava/lang/String;)Ljava/lang/String;
                     move-result-object v$register
                 """,
             )

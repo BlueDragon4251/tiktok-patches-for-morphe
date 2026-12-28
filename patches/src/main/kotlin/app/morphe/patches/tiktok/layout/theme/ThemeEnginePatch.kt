@@ -41,6 +41,8 @@ private const val THEME_DYNAMIC_LIST_GUARD_CLASS_DESCRIPTOR =
     "Lapp/morphe/extension/tiktok/theme/ThemeDynamicListGuardV3;"
 private const val INBOX_SESSION_HOLDER =
     "Lcom/ss/android/ugc/aweme/im/chatlist/impl/ui/viewholder/v2/SessionListBaseVH;"
+private const val CHAT_LIST_HOLDER =
+    "Lcom/ss/android/ugc/aweme/im/chatlist/impl/ui/viewholder/chatlistvo/ChatListBaseVH;"
 private const val MAIN_PAGE_ASSEM =
     "Lcom/bytedance/tiktok/homepage/mainpagefragment/assem/MainPageBusinessAssem;"
 private const val SETTINGS_COMPOSE_FRAGMENT =
@@ -66,8 +68,15 @@ private val nativeRoots = mapOf(
     "Lcom/ss/android/ugc/aweme/sidebar/SidebarPageFragment;" to "sidebar",
     "Lcom/ss/android/ugc/profile/business/profile/menu/ProfilePageMenuFragment;" to "sidebar",
     "Lcom/ss/android/ugc/aweme/search/middle/AbstractSearchIntermediateFragmentNew;" to "search",
-    "Lcom/ss/android/ugc/aweme/im/sdk/chat/ui/powerpage/BaseChatRoomFragment;" to "chat",
+
 ).map { (owner, hook) -> NativeRootFingerprint(owner) to hook }
+
+private val classicChatRoot = NativeRootFingerprint(
+    "Lcom/ss/android/ugc/aweme/im/sdk/chat/ui/powerpage/BaseChatRoomFragment;",
+)
+private val singleActivityChatRoot = NativeRootFingerprint(
+    "Lcom/ss/android/ugc/aweme/im/sdk/chat/ui/singleactivity/BaseChatRootFragment;",
+)
 
 private object HomePagerViewCreatedFingerprint : Fingerprint(
     definingClass = "Lcom/ss/android/ugc/aweme/main/assems/ui/HomepageViewPagerAssem;",
@@ -105,12 +114,12 @@ private object ProfileLeftAlignFingerprint : Fingerprint(
 /** Common full/partial inbox bind dispatcher; runs after each holder's native w6 implementation. */
 private object InboxSessionBindFingerprint : Fingerprint(
     custom = { method, classDef ->
-        classDef.endsWith(INBOX_SESSION_HOLDER) &&
+        classDef.type in setOf(INBOX_SESSION_HOLDER, CHAT_LIST_HOLDER) &&
             method.parameterTypes.size == 2 && method.parameterTypes[0].startsWith("L") &&
             method.parameterTypes[1] == "I" &&
             method.implementation?.instructions?.any { instruction ->
                 val call = (instruction as? ReferenceInstruction)?.reference as? MethodReference
-                call?.definingClass == INBOX_SESSION_HOLDER && call.returnType == "V" &&
+                call?.definingClass == classDef.type && call.returnType == "V" &&
                     call.parameterTypes.size == 2 && call.parameterTypes[0].startsWith("L") &&
                     call.parameterTypes[1] == "I"
             } == true &&
@@ -254,7 +263,9 @@ val themeEnginePatch = bytecodePatch(
     execute {
         val patchDefaultPreset = initialPreset ?: "default"
         val palettes = mutableListOf<ClassDef>()
+        var singleActivity = false
         classDefForEach { owner ->
+            if (owner.type == CHAT_LIST_HOLDER) singleActivity = true
             val fields = owner.fields.toList()
             val colors = fields.count { it.type == "J" }
             val state = fields.filter { it.type != "J" }
@@ -351,6 +362,8 @@ val themeEnginePatch = bytecodePatch(
         }
 
         // Resolve actual native roots by lifecycle contracts, and use each return's real register.
+        val chat = if (singleActivity) singleActivityChatRoot else classicChatRoot
+        chat.matchAll(1..1).single().method.hookNativeReturns("chat")
         nativeRoots.forEach { (fingerprint, hook) ->
             val method = fingerprint.matchAll(1..1).single().method
             method.hookNativeReturns(hook)

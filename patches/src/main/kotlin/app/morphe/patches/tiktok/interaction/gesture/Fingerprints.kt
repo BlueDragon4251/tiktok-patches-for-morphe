@@ -42,7 +42,7 @@ private fun Method.receiverFields() = implementation!!.instructions.mapNotNull {
     } else null
 }
 
-private fun ClassDef.gestureTargets(): GestureTargets? {
+internal fun ClassDef.gestureTargets(): GestureTargets? {
     val single = callback("onSingleTapConfirmed", "Z") ?: return null
     val double = callback("onDoubleTap", "Z") ?: return null
     callback("onLongPress", "V") ?: return null

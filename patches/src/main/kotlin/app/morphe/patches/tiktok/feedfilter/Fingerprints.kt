@@ -90,7 +90,15 @@ internal object FollowFeedFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
     returnType = "Lcom/ss/android/ugc/aweme/follow/presenter/FollowFeedList;",
     custom = { method, _ ->
-        method.parameterTypes.size == 2
+        // 48.4.2 adds tag and paging arguments. Exclude the zero/one argument
+        // cache accessors and require a real read of the following feed.
+        (method.parameterTypes.size == 2 ||
+            (method.parameterTypes.size == 4 && method.parameterTypes.drop(1) ==
+                listOf("Ljava/lang/String;", "Ljava/lang/String;", "I") &&
+                method.implementation?.instructions?.any {
+                    val ref = it.getReference<MethodReference>()
+                    ref?.definingClass == method.returnType && ref.name == "getItems"
+                } == true))
     },
 )
 
@@ -113,7 +121,7 @@ internal object TakoAiFeedButtonSetVisibleFingerprint : Fingerprint(
 
         references.any {
             it.definingClass == "Lcom/bytedance/assem/arch/reused/ReusedUIAssem;" &&
-                it.name == "LJJJ" &&
+                it.name in setOf("LJJJ", "getContainerView") &&
                 it.returnType == "Landroid/view/View;"
         } && references.any {
             it.definingClass == "Landroid/view/View;" &&

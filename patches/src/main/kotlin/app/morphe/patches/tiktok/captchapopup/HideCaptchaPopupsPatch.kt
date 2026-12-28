@@ -12,6 +12,7 @@ import app.morphe.patches.shared.compat.AppCompatibilities
 import app.morphe.patches.tiktok.misc.extension.sharedExtensionPatch
 import app.morphe.patches.tiktok.misc.settings.SettingsStatusLoadFingerprint
 import app.morphe.util.getReference
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private const val FEATURE_CONTROLS_CLASS_DESCRIPTOR = "Lapp/morphe/extension/tiktok/featurecontrols/FeatureControls;"
 
@@ -29,7 +30,13 @@ private object CaptchaPopupFingerprint : Fingerprint(
     custom = { method, _ ->
         method.implementation?.instructions?.any { instruction ->
             instruction.getReference<com.android.tools.smali.dexlib2.iface.reference.StringReference>()
-                ?.string?.contains("popCaptchaV2 - riskInfo =") == true
+                ?.string?.contains("popCaptchaV2 - riskInfo =") == true ||
+                // In 48.4.2 this public entry delegates to the overload with an extra tag.
+                instruction.getReference<MethodReference>()?.let { target ->
+                    target.definingClass == method.definingClass && target.name == method.name &&
+                        target.returnType == "V" && target.parameterTypes.map { it.toString() } ==
+                        method.parameterTypes.map { it.toString() } + "Ljava/lang/String;"
+                } == true
         } == true
     },
 )
@@ -42,7 +49,11 @@ private object LegacyCaptchaPopupFingerprint : Fingerprint(
     custom = { method, _ ->
         method.implementation?.instructions?.any { instruction ->
             instruction.getReference<com.android.tools.smali.dexlib2.iface.reference.StringReference>()
-                ?.string?.contains("popCaptcha - errorcode = ") == true
+                ?.string?.contains("popCaptcha - errorcode = ") == true ||
+                instruction.getReference<MethodReference>()?.let { ref ->
+                    ref.definingClass.endsWith("/sec/DmtSec;") && ref.name == method.name &&
+                        ref.returnType == "V" && ref.parameterTypes == listOf("I", "Landroid/app/Activity;", "LX/0je4;")
+                } == true
         } == true
     },
 )

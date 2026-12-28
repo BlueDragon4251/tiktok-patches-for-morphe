@@ -38,7 +38,7 @@ val commentTranslationPatch = bytecodePatch(
 
         BaseCommentCellBindFingerprint.method.apply {
             val instructions = implementation!!.instructions
-            val managerMatch = instructions.withIndex().mapNotNull { (index, instruction) ->
+            val candidates = instructions.withIndex().mapNotNull { (index, instruction) ->
                 val field = instruction.getReference<FieldReference>()
                     ?: return@mapNotNull null
                 if (instruction.opcode != Opcode.IPUT_OBJECT ||
@@ -49,6 +49,14 @@ val commentTranslationPatch = bytecodePatch(
                 }
 
                 val managerRegister = instruction.registerB
+                // The feed also initializes an analytics object with Comment and Aweme.
+                // The translation holder is the one initialized with Context and Comment.
+                val previous = instructions.getOrNull(index - 1)
+                val previousField = previous?.getReference<FieldReference>()
+                val writesContext = previous is TwoRegisterInstruction &&
+                    previous.opcode == Opcode.IPUT_OBJECT && previous.registerB == managerRegister &&
+                    previousField?.definingClass == field.definingClass &&
+                    previousField.type == "Landroid/content/Context;"
                 var matchingWrites = 0
                 var lastWriteIndex = index
                 val searchEnd = (index + 6).coerceAtMost(instructions.lastIndex)
@@ -65,11 +73,13 @@ val commentTranslationPatch = bytecodePatch(
                     }
                 }
 
-                if (matchingWrites >= 2) lastWriteIndex to managerRegister else null
-            }.singleOrNull() ?: throw PatchException(
-                "Translate comments: expected one initialized native comment translation manager.",
-            )
-            val (managerReadyIndex, managerRegister) = managerMatch
+                if (matchingWrites >= 2) Triple(lastWriteIndex, managerRegister, writesContext) else null
+            }
+            val (managerReadyIndex, managerRegister) = candidates.singleOrNull { it.third }
+                ?: candidates.singleOrNull()
+                ?: throw PatchException(
+                    "Translate comments: expected one initialized native manager, found ${candidates.size} candidates.",
+                )
             // This is a mid-method hook. v0 may contain the manager or another live value.
             val scratch = getFreeRegisterProvider(managerReadyIndex + 1, 1, managerRegister)
                 .getFreeRegister4Bit()
