@@ -58,6 +58,23 @@ public final class BlueITProbe extends Instrumentation {
     private String stage = "launch";
     private Activity activity;
 
+    private void mark(String next) {
+        stage = next;
+        Bundle marker = new Bundle();
+        marker.putString("phase", next);
+        sendStatus(1, marker);
+    }
+
+    private static String detail(Throwable error) {
+        Throwable cause = error.getCause() == null ? error : error.getCause();
+        for (StackTraceElement frame : error.getStackTrace()) {
+            if (frame.getClassName().startsWith("dev.blueit.smoke.")) {
+                return cause.getClass().getSimpleName() + "_" + frame.getLineNumber();
+            }
+        }
+        return cause.getClass().getSimpleName();
+    }
+
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         profile = args.getString("profile", "all");
@@ -68,25 +85,27 @@ public final class BlueITProbe extends Instrumentation {
         try {
             boolean all = "all".equals(profile);
             require(all || "default".equals(profile));
+            mark("launch");
             Intent intent = new Intent("blueit_service_settings")
                     .setClassName(getTargetContext(), ACTIVITY)
                     .putExtra("blueit_service", true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity = startActivitySync(intent);
+            mark("created");
             require(activity != null && ACTIVITY.equals(activity.getClass().getName()));
-            stage = "master";
+            mark("master");
             inspect(() -> {
                 PreferenceFragment root = current();
                 require(hasHeading(root.getView(), "BlueIT Service"));
                 require(find(root, "Feature Gate Lab") != null);
                 require((find(root, "Diagnostics") != null) == all);
             });
-            stage = "flags";
+            mark("flags");
             checkFlags(activity.getClassLoader(), all);
             int count = all ? SECTIONS.length : SECTIONS.length - 1;
             for (int i = 0; i < count; i++) {
                 String title = SECTIONS[i];
-                stage = "section_" + i;
+                mark("section_" + i);
                 inspect(() -> {
                     Preference row = find(current(), title);
                     require(row != null && row.isEnabled() && row.getOnPreferenceClickListener() != null);
@@ -99,10 +118,10 @@ public final class BlueITProbe extends Instrumentation {
                     require(activity.getFragmentManager().popBackStackImmediate());
                 });
             }
-            stage = "return";
+            mark("return");
             inspect(() -> require(hasHeading(current().getView(), "BlueIT Service")));
             report.putString("sections", Integer.toString(count));
-            stage = "functions";
+            mark("functions");
             runOnMainSync(activity::finish);
             waitForIdleSync();
             new Functions(getTargetContext()).run(report);
@@ -112,7 +131,6 @@ public final class BlueITProbe extends Instrumentation {
             // Only emit our own labels. Exception messages may contain runtime data.
             report.putString("probe", "FAIL");
             report.putString("stage", stage);
-            report.putString("failureType", failure.getClass().getSimpleName());
             finish(Activity.RESULT_CANCELED, report);
         }
     }
@@ -206,6 +224,7 @@ public final class BlueITProbe extends Instrumentation {
             try {
                 test.run();
             } catch (Exception | AssertionError | LinkageError error) {
+                name += "_" + detail(error);
                 ok = false;
             } finally {
                 for (Map.Entry<Object, Object> entry : originals.entrySet()) {
@@ -377,6 +396,63 @@ public final class BlueITProbe extends Instrumentation {
             check("live_search", () -> toggle("ENABLE_LIVE_SEARCH", "enableLiveSearch"));
             check("search_mode", () -> toggle("ENABLE_NON_PERSONALIZED_SEARCH", "enableNonPersonalizedSearch"));
 
+            check("publish_date_gate", () -> {
+                for (boolean active : new boolean[]{false, true}) {
+                    set("ALWAYS_SHOW_PUBLISH_DATE", active);
+                    require(call("publishdate.AlwaysShowPublishDatePatch",
+                            "showPostTimeForMainFeeds", true).equals(!active));
+                    require(call("publishdate.AlwaysShowPublishDatePatch",
+                            "showPostTimeForMainFeeds", false).equals(false));
+                }
+            });
+            check("resume_policy", () -> {
+                for (boolean active : new boolean[]{false, true}) {
+                    set("RESUME_VIDEO_AFTER_SCROLL", active);
+                    require(call("interaction.ResumeVideoAfterScrollPatch",
+                            "shouldResumeVideoAfterScroll").equals(active));
+                }
+            });
+            check("remember_clear", () -> {
+                String owner = "cleardisplay.RememberClearDisplayPatch";
+                set("AUTOMATIC_CLEAR_DISPLAY", false);
+                set("CLEAR_DISPLAY", false);
+                for (boolean state : new boolean[]{true, false}) {
+                    call(owner, "rememberClearDisplayState", state);
+                    require(call(owner, "getClearDisplayState").equals(state));
+                }
+            });
+            check("automatic_clear_policy", () -> {
+                boolean installed = type("settings.SettingsStatus")
+                        .getField("automaticClearDisplayEnabled").getBoolean(null);
+                String owner = "cleardisplay.AutomaticClearDisplayController";
+                set("CLEAR_DISPLAY", true);
+                for (boolean active : new boolean[]{false, true}) {
+                    set("AUTOMATIC_CLEAR_DISPLAY", active);
+                    require(call(owner, "isEnabled").equals(installed && active));
+                    require(call(owner, "shouldRestoreRememberedState").equals(!(installed && active)));
+                    require(call("cleardisplay.RememberClearDisplayPatch",
+                            "getClearDisplayState").equals(!(installed && active)));
+                }
+            });
+            check("tab_selection", () -> {
+                String owner = "navigation.BottomNavigationTabOptions";
+                Object keys = call(owner, "parseEnabledKeys", "INBOX,INBOX");
+                require(keys instanceof java.util.Set && ((java.util.Set<?>) keys).size() == 3);
+                require(((java.util.Set<?>) keys).containsAll(Arrays.asList("HOME", "PROFILE", "INBOX")));
+                Object observed = call(owner, "parseObservedKeys", "INBOX,INBOX");
+                require(java.util.Collections.singleton("INBOX").equals(observed));
+            });
+            check("gate_passthrough", () -> {
+                String owner = "featuregatelab.FeatureGateLabRuntime";
+                require(call(owner, "isInstalled").equals(true));
+                for (int value : new int[]{0, 42}) {
+                    require(call(owner, "overrideInt", "blueit_fixture_unknown", value).equals(value));
+                }
+            });
+            check("native_feed_getter", this::nativeFeed);
+            check("native_video_quality", this::nativeQuality);
+            check("seen_threshold", this::seenThreshold);
+
             report.putString("functions", passed.size() + "/" + (passed.size() + failed.size()));
             report.putString("functionChecks", String.join(",", passed));
             if (!failed.isEmpty()) report.putString("functionFailures", String.join(",", failed));
@@ -414,6 +490,78 @@ public final class BlueITProbe extends Instrumentation {
                 if (files != null) for (File file : files) require(file.delete());
                 require(dir.delete());
             }
+        }
+
+        // Run the patched TikTok getter itself. No network, player or UI actions.
+        private void nativeFeed() throws Exception {
+            String prefix = "com.ss.android.ugc.aweme.feed.model.";
+            Class<?> item = context.getClassLoader().loadClass(prefix + "Aweme");
+            Class<?> list = context.getClassLoader().loadClass(prefix + "FeedItemList");
+            Method getter = list.getMethod("getItems");
+            Object drop = item.getConstructor().newInstance(), keep = item.getConstructor().newInstance();
+            try { item.getMethod("setDesc", String.class).invoke(drop, "A BLUEITFIXTURE sample"); }
+            catch (NoSuchMethodException missing) { item.getField("desc").set(drop, "A BLUEITFIXTURE sample"); }
+            Object batch = list.getConstructor().newInstance();
+            List<Object> items = new ArrayList<>(Arrays.asList(drop, keep));
+            list.getField("items").set(batch, items);
+            set("REMOVE_ADS", false);
+            set("BLOCKED_KEYWORDS", "no_match_314159");
+            type("feedfilter.ForYouFeedGuard").getMethod("markAndFilter", list).invoke(null, batch);
+            require(items.size() == 2);
+            set("BLOCKED_KEYWORDS", "blueitfixture");
+            List<?> result = (List<?>) getter.invoke(batch);
+            require(result.size() == 1 && result.get(0) == keep);
+        }
+
+        private Object stream(Field slot, int resolution) throws Exception {
+            Object url = slot.getType().getConstructor().newInstance();
+            List<String> urls = new ArrayList<>();
+            urls.add("https://example.invalid/fixture/" + resolution + "p/video.mp4");
+            try { url.getClass().getMethod("setUrlList", List.class).invoke(url, urls); }
+            catch (NoSuchMethodException absent) { url.getClass().getField("urlList").set(url, urls); }
+            require(urls.equals(url.getClass().getMethod("getUrlList").invoke(url)));
+            return url;
+        }
+
+        private void nativeQuality() throws Exception {
+            String prefix = "com.ss.android.ugc.aweme.feed.model.";
+            Class<?> item = context.getClassLoader().loadClass(prefix + "Aweme");
+            Class<?> video = context.getClassLoader().loadClass(prefix + "Video");
+            Field target = video.getField("downloadNoWatermarkAddr");
+            Field variant = video.getField("h264PlayAddr");
+            set("DOWNLOAD_VIDEO_SOURCE", "auto");
+            for (String quality : new String[]{"highest", "720"}) {
+                Object post = item.getConstructor().newInstance();
+                Object clip = video.getConstructor().newInstance();
+                // h264PlayAddr is a VideoUrlModel, while the result slot accepts its UrlModel base.
+                Object low = stream(variant, 720), high = stream(variant, 1080);
+                set("DOWNLOAD_VIDEO_QUALITY", quality);
+                boolean highest = "highest".equals(quality);
+                target.set(clip, highest ? low : high);
+                variant.set(clip, highest ? high : low);
+                try { item.getMethod("setVideo", video).invoke(post, clip); }
+                catch (NoSuchMethodException absent) { item.getField("video").set(post, clip); }
+                require(target.get(clip) == (highest ? low : high));
+                require(item.getMethod("getVideo").invoke(post) == clip);
+                require(target.get(clip) == (highest ? high : low));
+            }
+        }
+
+        private void seenThreshold() throws Exception {
+            // Use one synthetic ID in the disposable emulator. Never clear pre-existing history.
+            String id = "blueit-fixture-" + java.util.UUID.randomUUID();
+            String owner = "seen.SeenVideoHistory";
+            Method progress = type(owner).getMethod("onPlayProgressChange", String.class, long.class, long.class);
+            set("HIDE_SEEN_VIDEOS", true);
+            progress.invoke(null, id, 999L, 10000L);
+            progress.invoke(null, id + "-next", 0L, 10000L);
+            require(call(owner, "shouldHide", id).equals(false));
+            progress.invoke(null, id, 1000L, 10000L);
+            require(call(owner, "shouldHide", id).equals(false));
+            progress.invoke(null, id + "-next", 0L, 10000L);
+            require(call(owner, "shouldHide", id).equals(true));
+            set("HIDE_SEEN_VIDEOS", false);
+            require(call(owner, "shouldHide", id).equals(false));
         }
 
         private void feed() throws Exception {

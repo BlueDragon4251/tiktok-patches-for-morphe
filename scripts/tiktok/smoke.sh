@@ -99,8 +99,11 @@ def shell(*args, optional=False, tty=False, timeout=45):
         opts = ["-tt"] if tty else []
         p = subprocess.run(["adb", "-s", "emulator-5580", "shell", *opts, *args],
                            capture_output=True, timeout=timeout, text=True, errors="replace")
-    except subprocess.TimeoutExpired:
-        fail("ADB timeout")
+    except subprocess.TimeoutExpired as e:
+        if "instrument" in args:
+            for marker in re.findall(rb"INSTRUMENTATION_STATUS: phase=(\w+)", e.stdout or b""):
+                print("phase=" + marker.decode("ascii"))
+        fail("ADB timeout " + args[0])
     if p.returncode and not optional:
         fail("ADB failed: " + args[0])
     return p.stdout + p.stderr
@@ -181,6 +184,8 @@ if profile == "stock":
 result = shell("am", "instrument", "-w", "-r", "-e", "profile", profile,
                "dev.blueit.smoke/.BlueITProbe", optional=True, timeout=120)
 check_crashes()
+for marker in re.findall(r"^INSTRUMENTATION_STATUS: phase=(\w+)", result, re.M):
+    print("phase=" + marker, flush=True)
 fields = dict(re.findall(r"^INSTRUMENTATION_RESULT: (\w+)=(.*)$", result, re.M))
 for key in ("functions", "functionChecks", "functionFailures"):
     if re.fullmatch(r"[a-zA-Z0-9_,./-]{1,1200}", fields.get(key, "")):
@@ -188,10 +193,11 @@ for key in ("functions", "functionChecks", "functionFailures"):
 sections = "8" if profile == "all" else "7"
 if (not re.search(r"^INSTRUMENTATION_CODE: -1$", result, re.M)
         or fields.get("probe") != "PASS" or fields.get("flags") != "27/27"
-        or fields.get("functions") != "20/20" or fields.get("sections") != sections):
+        or fields.get("functions") != "29/29" or fields.get("sections") != sections):
     for key in ("stage", "flags", "mismatch", "failureType"):
         if re.fullmatch(r"[a-zA-Z0-9_,/]{1,800}", fields.get(key, "")):
             print(f"{key}={fields[key]}")
+    print("code=", re.findall(r"^INSTRUMENTATION_CODE: (-?\d+)", result, re.M))
     fail("BlueIT instrumentation")
 print(f"BLUEIT=PASS PROFILE={profile} FLAG_CHECKS=27/27 SECTIONS={sections}")
 print("CRASH_CHECK=PASS")
