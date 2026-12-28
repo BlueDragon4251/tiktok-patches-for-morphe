@@ -9,17 +9,13 @@ permissions:
   packages: read
 
 concurrency:
-  group: baseline-4842-${{ github.ref }}
+  group: discovery-4842-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  stock:
+  inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 16
-    strategy:
-      fail-fast: false
-      matrix:
-        api: [30, 33]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
@@ -42,7 +38,8 @@ jobs:
           "$BT/aapt" dump badging candidate.apk > badging.txt
           head -1 badging.txt
           grep -F "package: name='com.zhiliaoapp.musically' versionCode='2024804020' versionName='48.4.2'" badging.txt
-      - name: Verify the emulator with the original APK
-        env:
-          API_LEVEL: ${{ matrix.api }}
-        run: bash scripts/tiktok/smoke.sh candidate.apk
+      - name: Inspect Android contracts
+        run: |
+          curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-desktop/releases/download/v2.9.0/morphe-desktop-2.9.0-all.jar -o morphe-desktop.jar
+          echo '3da858a137836cf0c98499183320d8689a4df90c7fc62e560156ff6c9d4b54bd  morphe-desktop.jar' | sha256sum -c
+          java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk

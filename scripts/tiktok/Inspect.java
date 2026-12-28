@@ -54,61 +54,42 @@ class Inspect {
         }
         for(var c:classes.values()){
             String t=c.getType();
-            boolean screen=false;
-            if(t.matches("Lcom/ss/android/ugc/aweme/feed/panel/BaseListFragmentPanel;|LX/03cA;|Lnv4/m;|LX/0BvY;|LX/0Bms;|LX/05C4;|LX/0Bva;")) {
+            if(t.matches(".*(SessionListBaseVH|EnterActivityCenterAction|BaseCommentCell|FollowFeedList|MainPageBusinessAssem|TakoAssem|HomepageViewPagerAssem|ProfileSidebarPageFragment|SidebarPageFragment|ProfilePageMenuFragment|I18nMyProfileFragment|AbstractSearchIntermediateFragmentNew|BaseChatRoomFragment);|LX/(03c3|03c8|18Kc);")){
                 info(c);
-                for(var m:c.getMethods())if(m.getName().matches("getPlayerManager|getDuration|getCurrentPosition|seek"))dump(m);
-            }
-            if(t.endsWith("/StickerItem;") && t.contains("im/common")) info(c);
-            if(t.endsWith("/SettingsComposeRvmpFragment;")) {
-                for(var m:c.getMethods()) if(m.getImplementation()!=null) for(var i:m.getImplementation().getInstructions()){
-                    if(i instanceof ReferenceInstruction ref && ref.getReference().toString().contains("Ljava/util/Comparator;Ljava/lang/Iterable;"))dump(m);
+                for(var m:c.getMethods()) {
+                    if(t.endsWith("/BaseCommentCell;") && m.getParameterTypes().size()==1 && m.getReturnType().equals("V") && m.getImplementation()!=null){
+                        for(var i:m.getImplementation().getInstructions()) if(i.getOpcode()==Opcode.IPUT_OBJECT && i instanceof ReferenceInstruction ref && ref.getReference().toString().contains("/Comment;")){dump(m);break;}
+                    }
+                    if(t.endsWith("/SessionListBaseVH;")||t.endsWith("/EnterActivityCenterAction;")||
+                      t.equals("LX/18Kc;") && m.getName().equals("LIZ")||
+                      t.endsWith("/MainPageBusinessAssem;") && m.getName().matches("sh|rc")||
+                      t.endsWith("/TakoAssem;") && m.getParameterTypes().toString().equals("[Z]"))dump(m);
                 }
             }
-            boolean clear=t.endsWith("/ClearModePanelComponent;");
-            boolean gesture=false, press=false, twice=false;
-            int renderers=0;
             for(var m:c.getMethods()){
-                String n=m.getName();
-                if(n.equals("invokeSuspend") && m.getImplementation()!=null){
-                    for(var i:m.getImplementation().getInstructions())if(i instanceof ReferenceInstruction ri && ri.getReference() instanceof MethodReference ref &&
-                      ref.getReturnType().endsWith("/StickerItem;") && ref.getParameterTypes().toString().contains("/CommentStickerStruct;")){
-                        dump(m);break;
+                var params=m.getParameterTypes();
+                if(m.getReturnType().endsWith("/FollowFeedList;")||params.size()==1 && params.get(0).toString().endsWith("/FollowFeedList;")){
+                    System.out.println("FOLLOW "+m+" flags="+m.getAccessFlags());
+                    if(m.getImplementation()!=null) for(var i:m.getImplementation().getInstructions()) if(i instanceof ReferenceInstruction ref &&
+                     (ref.getReference().toString().contains("/FollowFeedList;->set")||ref.getReference().toString().contains("Aweme;->isAd")))System.out.println("  "+ref.getReference());
+                }
+                if(m.getImplementation()==null)continue;
+                boolean bitmap=params.toString().contains("Landroid/graphics/Bitmap;")||t.contains("CommentPhoto");
+                boolean dialogs=t.endsWith("/SecApiImpl;") && m.getName().contains("Captcha");
+                if(bitmap||dialogs){
+                    boolean draw=false, mark=false;
+                    var strs=new ArrayList<String>();
+                    for(var i:m.getImplementation().getInstructions()) if(i instanceof ReferenceInstruction ref){
+                        if(ref.getReference().toString().contains("/Canvas;->drawBitmap(Landroid/graphics/Bitmap;FF"))draw=true;
+                        if(ref.getReference() instanceof StringReference st){
+                            if(st.getString().matches(".*(tiktok_logo|image/jpeg|is_pending|watermark|comment_photo|Captcha).*")){mark=true;strs.add(st.getString());}
+                        }
+                    }
+                    if(draw&&mark || dialogs || strs.contains("[tiktok_logo]")){
+                        System.out.println("MARK "+m+" "+strs);
+                        dump(m);
                     }
                 }
-                if(m.getReturnType().endsWith("/SetSticker;") && m.getParameterTypes().toString().contains("/StickerItem;"))System.out.println("STICKER "+m);
-                if(n.equals("onSingleTapConfirmed"))gesture=true;
-                if(n.equals("onLongPress"))press=true;
-                if(n.equals("onDoubleTap"))twice=true;
-                if(n.equals("handleDoubleClick")||n.equals("popCaptchaV2")||n.equals("popCaptcha")||
-                    (n.equals("execute")&&t.endsWith("/RiskControlService;"))||
-                    (n.equals("onClearModeEvent")&&clear))System.out.println("B "+m);
-                if(clear && n.equals("onClearModeEvent")){
-                    for(var p:m.getParameterTypes())info(classes.get(p.toString()));
-                    dump(m);
-                }
-                if(m.getParameterTypes().size()==4 && m.getParameterTypes().get(1).toString().equals("Ljava/util/List;") &&
-                   m.getParameterTypes().get(3).toString().equals("I") && m.getReturnType().equals("V") &&
-                   (n.equals("LIZ")||n.equals("LIZIZ")))renderers++;
-                if(screen)dump(m);
-                if(m.getReturnType().equals("I") && m.getParameterTypes().toString().equals("[I, I, Ljava/lang/String;, Z]"))
-                    System.out.println("AB "+m);
-            }
-            if(renderers>=2)info(c);
-            if(gesture && press && twice) {
-                System.out.println("GESTURE "+t);
-                for(var field:c.getFields()) if (field.getType().matches("LX/(05C4|09e2|09e4|1SVI|1Sin);")) {
-                    info(c);
-                    for(var g:c.getMethods()) if(g.getName().matches("onSingleTapConfirmed|onDoubleTap|onLongPress"))dump(g);
-                    break;
-                }
-            }
-            if(t.matches("LX/(0je4|1bGB|0Af0|03SM|03SU|0vZB|05C4|09e2|09e4|1SVI|1Sin);")){
-                info(c);
-                for(var m:c.getMethods())if(m.getName().matches("post|LIZJ") || t.equals("LX/0vZB;"))dump(m);
-            }
-            if(t.endsWith("/SecApiImpl;")||t.endsWith("/LiveHostUser;")||t.endsWith("/RiskControlService;")) {
-                for(var m:c.getMethods())if(m.getName().matches("popCaptchaV2|popCaptcha|execute"))dump(m);
             }
         }
     }
