@@ -56,6 +56,29 @@ The device was updated in place using the same 38 selections. Morphe reported 20
 
 [Build and Android emulator checks](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52303862518) passed all ten jobs. The 39 isolated applications cover 37 BlueIT patches and two Morphe extras. The manager profile used 38 patches and the other combination used 39. Each emulator passed 38 automated function checks and 27 flag checks. These checks do not verify every feature visually.
 
-## Scope of the follow-up
+## Physical comparison with 1.2.3-dev.484242
 
-The next source revision isolates the bottom bar from inbox rows, targets preference wrappers and comment panels, and adjusts label and single-choice handling. The device table describes 484241 only. Repeat affected rows on a future build before marking them fixed. The baseline-only entries above, including the activity center and offline player, still require another comparison. Default restoration was covered by automated checks only.
+[Source revision](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/commit/99c8e1ec4c00b105c1a02ee5aace0a16bf98e9bb) and [automated checks](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52307024148) correspond to the final device pass. All ten jobs succeeded. Both Android emulator profiles passed installation, start, UI, 38 automated function checks and 27 feature-flag checks. The API 35 profile also passed the upgrade from 46.7.3. All 37 BlueIT patches and two additional Morphe patches applied individually with their dependencies.
+
+Morphe installed the same 37 BlueIT patches plus Disable Play Store updates on the Galaxy A56, using the stored TikTok 48.4.2 APK. Morphe reported 20 warnings including the patcher-version mismatch. The update preserved the account, Arctic Blue appearance and TikTok Light with device sync disabled. No uninstall or app-data reset was needed. One TikTok process remained up after launch with no new crash-buffer entries during the 100-second sample. Menu navigation continued after that sample.
+
+### Confirmed improvements on the phone
+
+- Inbox shows a dark header and a rectangular navigation bar with no white corners. Message rows remain rounded. The bar is excluded from row styling.
+- Playback and Data Saver have no white strips above or below the cards. Display has no white strip below the sync option. Its two preview illustrations remain intact.
+- Startup feed and Download quality show dark single-choice lists without duplicate checkboxes. Both selections remained unchanged.
+- The profile header, counters, drawer, bottom icons and labels, search suggestions heading, all eight Content preferences rows and Notification edges stayed themed. Content preferences also survived returning from the embedded keyword page.
+- Author, date, descriptions, hashtags and action counts were readable on the sampled videos. A few secondary labels and controls still had insufficient contrast.
+
+### Reproduced on 484242
+
+| Area | Remaining issue | Reproduction |
+| --- | --- | --- |
+| Comments | White sheet including composer and bottom inset. Names, close control and hint almost disappear. | Open comments from a regular For You video and wait for the list. The synthetic hierarchy test passes but does not demonstrate that the live sheet was styled. |
+| Community | White gutters and dark labels on dark tile footers. Upper tabs are almost invisible. | From Home select Community and let both columns load. |
+| Activity center and keyword filters | Both embedded pages remain light including header and system areas. | Inspect the Activity center landing page or go to Content preferences and open the keyword filter. Do not open any history. |
+| Search | The placeholder and LIVE suggestions are near black. | Open search and dismiss the keyboard without submitting. |
+| Feed | Upper tabs are partly black at cold start and improve after leaving and returning. Very bright video backgrounds still wash out upper controls. Some disclosure labels have low contrast. | Compare cold start to the same video after visiting Inbox. Check a bright scene as well as a dark scene. |
+| Share and Inbox | Search and close icons in Share remain dark. A light-on-cyan Inbox prompt is hard to read. | Open the share panel without picking a recipient. Check the Inbox overview only. |
+
+The feedback sheet, translation action, in-app notification subpage, offline player and transient prompts were not all reproduced again on this final pass. Use the earlier observations as retest targets. Default restoration was checked in automated tests only. No private conversation, history, account security or payment flow was opened. No screenshot or personal data is included in this report.
