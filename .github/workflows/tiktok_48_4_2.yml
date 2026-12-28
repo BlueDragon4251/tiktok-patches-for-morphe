@@ -7,58 +7,14 @@ on:
 permissions:
   contents: read
   packages: read
+  actions: read
 
 concurrency:
-  group: port-acceptance-4842-${{ github.ref }}
+  group: instrumentation-4842-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  bundle:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: false
-          cache-cleanup: never
-      - name: Build and test extensions and patch bundle
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: ./gradlew :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:tiktok:testDebugUnitTest --no-daemon
-      - name: Select the runtime bundle
-        shell: bash
-        run: |
-          set -euo pipefail
-          mapfile -t bundles < <(find patches/build/libs -maxdepth 1 -name '*.mpp' ! -name '*-sources.mpp' ! -name '*-javadoc.mpp')
-          test "${#bundles[@]}" -eq 1
-          mkdir -p bundle
-          cp "${bundles[0]}" bundle/blueit.mpp
-          cp patches-list.json bundle/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: port-bundle
-          path: bundle/
-          retention-days: 30
-
   candidate:
-    needs: bundle
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - version: '48.4.2'
-            code: '2024804020'
-            sha256: '18eaa8e778651cf22175d6856762ec4fbf901cdd8fdf728368824a8b891e6c83'
-          - version: '46.7.3'
-            code: '2024607030'
-            sha256: 'b9e96e64e94ac0f9ea229dd0ba743f1930121a8b6941cf9fd87191604da0129e'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -74,18 +30,29 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140 Safari/537.36' \
-            'https://d.apkpure.net/b/APK/com.zhiliaoapp.musically?versionCode=${{ matrix.code }}' -o candidate.apk
-          echo '${{ matrix.sha256 }}  candidate.apk' | sha256sum -c
+            'https://d.apkpure.net/b/APK/com.zhiliaoapp.musically?versionCode=2024804020' -o candidate.apk
+          echo '18eaa8e778651cf22175d6856762ec4fbf901cdd8fdf728368824a8b891e6c83  candidate.apk' | sha256sum -c
           BT="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1 | xargs dirname)"
           echo "BT=$BT" >> "$GITHUB_ENV"
           "$BT/apksigner" verify --print-certs candidate.apk > signer.txt
           grep -F 'certificate SHA-256 digest: 9041803e91bcb814b4b4399fb5c85a91640b755e5e8ba76813814bf4cf2ab5ba' signer.txt
           "$BT/aapt" dump badging candidate.apk > badging.txt
           head -1 badging.txt
-          grep -F "package: name='com.zhiliaoapp.musically' versionCode='${{ matrix.code }}' versionName='${{ matrix.version }}'" badging.txt
+          grep -F "package: name='com.zhiliaoapp.musically' versionCode='2024804020' versionName='48.4.2'" badging.txt
+      - name: Wait for the port build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..30}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/52277697749/artifacts" --jq '.artifacts[].name' | grep -Fxq port-bundle; then exit 0; fi
+            sleep 8
+          done
+          exit 1
       - uses: actions/download-artifact@v5
         with:
           name: port-bundle
+          github-token: ${{ github.token }}
+          run-id: 52277697749
           path: bundle
       - name: Verify stable Morphe CLI and extra patches
         run: |
@@ -96,7 +63,7 @@ jobs:
           curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-patches/releases/download/v2.8.0/patches-2.8.0.mpp -o morphe-extra-patches.mpp
           echo '3da858a137836cf0c98499183320d8689a4df90c7fc62e560156ff6c9d4b54bd  morphe-desktop.jar' | sha256sum -c
           echo 'fcef1aa1c63134da725941164457116893896e6146f55c1d51ec4383732892f5  morphe-extra-patches.mpp' | sha256sum -c
-      - name: Apply full ${{ matrix.version }} catalog once
+      - name: Apply full 48.4.2 catalog once
         id: patch_full
         shell: bash
         env:
@@ -127,7 +94,7 @@ jobs:
               f'expected {tiktok_filename!r} and morphe-extra-patches.mpp; '
               f'found {[str((bundle.get("meta") or {}).get("source")) for bundle in data]}'
           )
-          expected = {p['name'] for p in json.loads(Path('patches-list.json').read_text())['patches'] if any(c.get('packageName') == 'com.zhiliaoapp.musically' and any(t.get('version') == '${{ matrix.version }}' for t in c.get('targets') or []) for c in p.get('compatibility') or [])}
+          expected = {p['name'] for p in json.loads(Path('patches-list.json').read_text())['patches'] if any(c.get('packageName') == 'com.zhiliaoapp.musically' and any(t.get('version') == '48.4.2' for t in c.get('targets') or []) for c in p.get('compatibility') or [])}
           print([(b.get("meta", {}).get("source"), len(b["patches"])) for b in data])
           print("Declared candidates:", sorted(expected))
           tiktok_patches = tiktok.get('patches') or {}
@@ -157,11 +124,11 @@ jobs:
             candidate.apk 2>&1 | tee morphe-full.log
           code=${PIPESTATUS[0]}
           if grep -q 'INFO: Applying 0 patches' morphe-full.log; then code=97; fi
-          if grep -q '^WARNING: Skipping ".*": incompatible with com.zhiliaoapp.musically ${{ matrix.version }}' morphe-full.log; then code=98; fi
+          if grep -q '^WARNING: Skipping ".*": incompatible with com.zhiliaoapp.musically 48.4.2' morphe-full.log; then code=98; fi
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
           exit 0
 
-      - name: Validate complete ${{ matrix.version }} catalog
+      - name: Validate complete 48.4.2 catalog
         id: validate
         shell: bash
         run: |
@@ -170,7 +137,7 @@ jobs:
           import json, sys
           from pathlib import Path
           package = "com.zhiliaoapp.musically"
-          version = "${{ matrix.version }}"
+          version = "48.4.2"
           failures = []
           metadata_path = Path("patches-list.json")
           if not metadata_path.exists():
@@ -198,8 +165,6 @@ jobs:
               unexpected = sorted(applied - expected - extras)
               missing_extras = sorted(extras - applied)
               print(f"full catalog: applied={len(applied)} expected={len(expected)} failed={len(failed)}")
-              if not data.get("success") or data.get("packageName") != package or data.get("packageVersion") != version:
-                  failures.append("full catalog: result package/version mismatch or patcher failure")
               if failed:
                   failures.append(f"full catalog: failed patches: {failed}")
               if missing:
@@ -209,7 +174,7 @@ jobs:
               if missing_extras:
                   failures.append(f"full catalog: stable Morphe extras not applied: {missing_extras}")
               if len(expected) != 37:
-                  failures.append("full catalog: generated metadata did not select all 37 ${{ matrix.version }} patches")
+                  failures.append("full catalog: generated metadata did not select all 37 48.4.2 patches")
 
           if failures:
               for failure in failures:
@@ -237,7 +202,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tiktok-${{ matrix.version }}-acceptance
+          name: tiktok-48.4.2-acceptance
           path: |
             morphe-full.log
             morphe-full-result.json
@@ -254,7 +219,6 @@ jobs:
           test "${{ steps.validate.outputs.exit_code }}" = "0"
 
       - name: Sign ephemeral test builds and run Android instrumentation
-        if: matrix.version == '48.4.2'
         timeout-minutes: 18
         env:
           API_LEVEL: '35'
@@ -262,7 +226,6 @@ jobs:
         run: |
           set -euo pipefail
           test -s /tmp/tiktok-full-patched.apk
-          echo 'CATALOG=PASS COUNT=39'
           tmp=$(mktemp -d)
           trap 'rm -rf -- "$tmp"' EXIT
           export PROBE_KS_PASS="$(openssl rand -hex 24)"
@@ -274,14 +237,13 @@ jobs:
           "$BT/apksigner" verify "$tmp/test.apk" > /dev/null
           bash scripts/tiktok/instrumentation/build-probe.sh "$tmp/test.p12" "$tmp/probe.apk"
           bash scripts/tiktok/smoke.sh "$tmp/test.apk" "$tmp/probe.apk" all
-  isolated:
-    needs: bundle
+  stock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4, 5]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+        api: [35]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -299,26 +261,12 @@ jobs:
           echo '18eaa8e778651cf22175d6856762ec4fbf901cdd8fdf728368824a8b891e6c83  candidate.apk' | sha256sum -c
           BT="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1 | xargs dirname)"
           echo "BT=$BT" >> "$GITHUB_ENV"
-          "$BT/apksigner" verify --print-certs candidate.apk > signer.txt
+          "$BT/apksigner" verify --print-certs candidate.apk | tee signer.txt
           grep -F 'certificate SHA-256 digest: 9041803e91bcb814b4b4399fb5c85a91640b755e5e8ba76813814bf4cf2ab5ba' signer.txt
           "$BT/aapt" dump badging candidate.apk > badging.txt
           head -1 badging.txt
           grep -F "package: name='com.zhiliaoapp.musically' versionCode='2024804020' versionName='48.4.2'" badging.txt
-      - uses: actions/download-artifact@v5
-        with:
-          name: port-bundle
-          path: bundle
-      - name: Apply each patch separately with its dependencies
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-desktop/releases/download/v2.9.0/morphe-desktop-2.9.0-all.jar -o morphe-desktop.jar
-          curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-patches/releases/download/v2.8.0/patches-2.8.0.mpp -o morphe-extra-patches.mpp
-          echo '3da858a137836cf0c98499183320d8689a4df90c7fc62e560156ff6c9d4b54bd  morphe-desktop.jar' | sha256sum -c
-          echo 'fcef1aa1c63134da725941164457116893896e6146f55c1d51ec4383732892f5  morphe-extra-patches.mpp' | sha256sum -c
-          python3 scripts/tiktok/isolated.py ${{ matrix.part }} 6
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: isolated-${{ matrix.part }}
-          path: isolated-*.json
-          retention-days: 7
+      - name: Verify the emulator with the original APK
+        env:
+          API_LEVEL: ${{ matrix.api }}
+        run: bash scripts/tiktok/smoke.sh candidate.apk

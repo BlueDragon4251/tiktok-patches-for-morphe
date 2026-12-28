@@ -68,6 +68,8 @@ echo "ABIs=$abis"
 abi=${APK_ABI:-arm64-v8a}
 [[ ,$abis, == *,"$abi",* ]] || fail "No $abi translation"
 echo "ABI=$abi PASS"
+# Android's first-use full-screen education window steals focus from the guest.
+device shell settings put secure immersive_mode_confirmations confirmed
 device shell settings put system screen_off_timeout 1800000
 device shell svc power stayon true
 device shell input keyevent KEYCODE_WAKEUP
@@ -122,6 +124,8 @@ def focused():
         targets = [line.strip() for line in shell("dumpsys", "window").splitlines() if "mCurrentFocus=" in line]
     if any(pkg + "/" in line for line in targets):
         return True
+    if any("ImmersiveModeConfirmation" in line for line in targets):
+        shell("input", "keyevent", "KEYCODE_BACK")
     if any("permissioncontroller" in line.lower() and "GrantPermissionsActivity" in line for line in targets):
         # Dismiss Android permission requests on the clean test device. Never grant them.
         shell("input", "keyevent", "KEYCODE_BACK")
@@ -153,6 +157,7 @@ for _ in range(5):
     time.sleep(4)
     if healthy() != pid:
         fail("Unexpected restart")
+    focused()
 if not focused():
     for service in (("window", "displays"), ("activity", "activities"), ("power",)):
         for line in shell("dumpsys", *service).splitlines():
