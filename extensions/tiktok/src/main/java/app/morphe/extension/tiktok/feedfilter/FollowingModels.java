@@ -44,6 +44,16 @@ final class FollowingModels {
         return (List<?>) read(batch, ITEMS);
     }
 
+    static boolean replace(FollowFeedList batch, List<?> previous, List<?> replacement) {
+        if (ITEMS == null || items(batch) != previous) return false;
+        try {
+            ITEMS.set(batch, replacement);
+            return true;
+        } catch (IllegalAccessException | RuntimeException | LinkageError unavailable) {
+            return false;
+        }
+    }
+
     private static final class Wrapper {
         final Class<?> type;
         final Field post;

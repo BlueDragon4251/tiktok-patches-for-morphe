@@ -549,6 +549,8 @@ public final class BlueITProbe {
                 }
             });
             check("native_feed_getter", this::nativeFeed);
+            check("readonly_fyp_getter", () -> readOnlyFeed(false));
+            check("readonly_follow_getter", () -> readOnlyFeed(true));
             check("native_follow_getter", () -> {
                 ClassLoader loader = context.getClassLoader();
                 String prefix = "com.ss.android.ugc.aweme.follow.presenter.";
@@ -756,6 +758,72 @@ public final class BlueITProbe {
         }
 
         // Run the patched TikTok getter itself. No network, player or UI actions.
+        // A hook must return the new list on its first call, even if the native getter
+        // read the original reference into a local variable before invoking the filter.
+        private void readOnlyFeed(boolean following) throws Exception {
+            ClassLoader loader = context.getClassLoader();
+            String prefix = "com.ss.android.ugc.aweme.";
+            Class<?> post = loader.loadClass(prefix + "feed.model.Aweme");
+            Class<?> model = loader.loadClass(prefix + (following
+                    ? "follow.presenter.FollowFeedList" : "feed.model.FeedItemList"));
+            Method getter = model.getMethod("getItems");
+            Object blocked = post.getConstructor().newInstance(), kept = post.getConstructor().newInstance();
+            try { post.getMethod("setDesc", String.class).invoke(blocked, "BLUEITREADONLY sample"); }
+            catch (NoSuchMethodException absent) { post.getField("desc").set(blocked, "BLUEITREADONLY sample"); }
+            if (following) {
+                Class<?> row = loader.loadClass(prefix + "follow.presenter.FollowFeed");
+                Field content = null;
+                int matches = 0;
+                for (Class<?> c = row; c != null; c = c.getSuperclass()) {
+                    for (Field field : c.getDeclaredFields()) {
+                        if (Modifier.isStatic(field.getModifiers()) || field.getType() != post) continue;
+                        matches++;
+                        if (content == null || "aweme".equals(field.getName())) content = field;
+                    }
+                }
+                require(content != null && (matches == 1 || "aweme".equals(content.getName())));
+                content.setAccessible(true);
+                java.lang.reflect.Constructor<?> ctor = row.getDeclaredConstructor();
+                ctor.setAccessible(true);
+                Object first = ctor.newInstance(), second = ctor.newInstance();
+                content.set(first, blocked);
+                content.set(second, kept);
+                blocked = first;
+                kept = second;
+            }
+            Field slot = null;
+            for (String name : new String[]{"items", "mItems"}) {
+                for (Class<?> c = model; c != null && slot == null; c = c.getSuperclass()) {
+                    try {
+                        Field f = c.getDeclaredField(name);
+                        if (!Modifier.isStatic(f.getModifiers()) && List.class.isAssignableFrom(f.getType())) slot = f;
+                    } catch (NoSuchFieldException absent) { /* Check the inherited or legacy slot. */ }
+                }
+            }
+            require(slot != null);
+            slot.setAccessible(true);
+            set("REMOVE_ADS", false);
+            set("HIDE_SEEN_VIDEOS", false);
+            for (boolean fixedSize : new boolean[]{false, true}) {
+                Object batch = model.getConstructor().newInstance();
+                List<Object> source = fixedSize ? Arrays.asList(blocked, kept)
+                        : java.util.Collections.unmodifiableList(new ArrayList<>(Arrays.asList(blocked, kept)));
+                set("BLOCKED_KEYWORDS", "");
+                slot.set(batch, source);
+                if (!following) type("feedfilter.ForYouFeedGuard")
+                        .getMethod("markAndFilter", model).invoke(null, batch);
+                List<?> before = (List<?>) getter.invoke(batch);
+                require(before != null && before.size() == 2 && before.get(0) == blocked && before.get(1) == kept);
+                require(slot.get(batch) == source);
+                set("BLOCKED_KEYWORDS", "blueitreadonly");
+                List<?> result = (List<?>) getter.invoke(batch);
+                require(result != null && result != source && result.size() == 1 && result.get(0) == kept);
+                List<?> again = (List<?>) getter.invoke(batch);
+                require(again != null && again.size() == 1 && again.get(0) == kept);
+                require(source.size() == 2 && source.get(0) == blocked && source.get(1) == kept);
+            }
+        }
+
         private void nativeFeed() throws Exception {
             String prefix = "com.ss.android.ugc.aweme.feed.model.";
             Class<?> item = context.getClassLoader().loadClass(prefix + "Aweme");

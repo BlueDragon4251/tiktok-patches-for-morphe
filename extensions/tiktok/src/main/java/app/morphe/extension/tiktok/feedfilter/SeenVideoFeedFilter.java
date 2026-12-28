@@ -3,6 +3,7 @@ package app.morphe.extension.tiktok.feedfilter;
 import java.util.ArrayList;
 import java.util.List;
 
+import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.settings.BaseSettings;
 import app.morphe.extension.tiktok.seen.SeenVideoHistory;
@@ -17,18 +18,21 @@ public final class SeenVideoFeedFilter {
     }
 
     public static void filter(FeedItemList feedItemList) {
+        if (Utils.getContext() == null) return;
         if (feedItemList == null || feedItemList.items == null) {
             return;
         }
-        filterList(feedItemList.items, source -> source instanceof Aweme ? (Aweme) source : null);
+        filterList(feedItemList, feedItemList.items, source -> source instanceof Aweme ? (Aweme) source : null);
     }
 
     public static void filter(FollowFeedList followFeedList) {
+        if (Utils.getContext() == null) return;
         List<?> items = FollowingModels.items(followFeedList);
         if (items == null) {
             return;
         }
         filterList(
+                followFeedList,
                 items,
                 FollowingModels::post
         );
@@ -39,7 +43,7 @@ public final class SeenVideoFeedFilter {
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private static void filterList(List list, AwemeExtractor extractor) {
+    private static void filterList(Object batch, List list, AwemeExtractor extractor) {
         if (!Settings.HIDE_SEEN_VIDEOS.get() || list.isEmpty()) {
             return;
         }
@@ -61,8 +65,7 @@ public final class SeenVideoFeedFilter {
             return;
         }
 
-        list.clear();
-        list.addAll(kept);
+        if (FeedBatches.commit(batch, list, kept) == null) return;
 
         if (BaseSettings.DEBUG.get()) {
             int removedFinal = removed;

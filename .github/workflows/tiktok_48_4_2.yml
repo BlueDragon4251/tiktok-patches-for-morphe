@@ -9,7 +9,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: port-model-4842-${{ github.ref }}
+  group: port-4842-profiles-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -31,7 +31,7 @@ jobs:
       - name: Build and test extensions and patch bundle
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: ./gradlew :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:tiktok:testDebugUnitTest --no-daemon
+        run: ./gradlew -Pversion=1.2.3-dev.4842${{ github.run_number }} :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:tiktok:testDebugUnitTest --no-daemon
       - name: Select the runtime bundle
         shell: bash
         run: |
@@ -66,7 +66,7 @@ jobs:
 
   candidate:
     needs: bundle
-    name: candidate (${{ matrix.version }})
+    name: candidate (${{ matrix.version }}, ${{ matrix.profile }})
     strategy:
       fail-fast: false
       matrix:
@@ -74,7 +74,16 @@ jobs:
           - version: '48.4.2'
             code: '2024804020'
             sha256: '18eaa8e778651cf22175d6856762ec4fbf901cdd8fdf728368824a8b891e6c83'
+            profile: stable
+            api: '35'
+          - version: '48.4.2'
+            code: '2024804020'
+            sha256: '18eaa8e778651cf22175d6856762ec4fbf901cdd8fdf728368824a8b891e6c83'
+            profile: manager-dev
+            api: '37'
           - version: '46.7.3'
+            profile: stable
+            api: '35'
             code: '2024607030'
             sha256: 'b9e96e64e94ac0f9ea229dd0ba743f1930121a8b6941cf9fd87191604da0129e'
     runs-on: ubuntu-latest
@@ -105,15 +114,27 @@ jobs:
         with:
           name: port-bundle
           path: bundle
-      - name: Verify stable Morphe CLI and extra patches
+      - name: Verify Morphe CLI and extra patches
+        env:
+          PROFILE: ${{ matrix.profile }}
         run: |
           set -euo pipefail
           echo "MPP=bundle/blueit.mpp" >> "$GITHUB_ENV"
           cp bundle/patches-list.json .
-          curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-desktop/releases/download/v2.9.0/morphe-desktop-2.9.0-all.jar -o morphe-desktop.jar
-          curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-patches/releases/download/v2.8.0/patches-2.8.0.mpp -o morphe-extra-patches.mpp
-          echo '3da858a137836cf0c98499183320d8689a4df90c7fc62e560156ff6c9d4b54bd  morphe-desktop.jar' | sha256sum -c
-          echo 'fcef1aa1c63134da725941164457116893896e6146f55c1d51ec4383732892f5  morphe-extra-patches.mpp' | sha256sum -c
+          if [[ "$PROFILE" == manager-dev ]]; then
+            # Closest published CLI to Manager 2.14.0-dev.2. Desktop uses patcher dev.2, Manager dev.3.
+            curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-desktop/releases/download/v2.10.0-dev.1/morphe-desktop-2.10.0-dev.1-all.jar -o morphe-desktop.jar
+            curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-patches/releases/download/v2.9.0-dev.3/patches-2.9.0-dev.3.mpp -o morphe-extra-patches.mpp
+            echo 'd6a386888be7679a3b52c42cb0f05dc2d7f6a585241b34a9028cd3b662d6c126  morphe-desktop.jar' | sha256sum -c
+            echo '0286a7211deea011e95addd7b5bbb1f6fb028d7785ed1ce7fb53d97323a9dfd4  morphe-extra-patches.mpp' | sha256sum -c
+            echo 'MORPHE_EXTRAS=["Disable Play Store updates"]' >> "$GITHUB_ENV"
+          else
+            curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-desktop/releases/download/v2.9.0/morphe-desktop-2.9.0-all.jar -o morphe-desktop.jar
+            curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-patches/releases/download/v2.8.0/patches-2.8.0.mpp -o morphe-extra-patches.mpp
+            echo '3da858a137836cf0c98499183320d8689a4df90c7fc62e560156ff6c9d4b54bd  morphe-desktop.jar' | sha256sum -c
+            echo 'fcef1aa1c63134da725941164457116893896e6146f55c1d51ec4383732892f5  morphe-extra-patches.mpp' | sha256sum -c
+            echo 'MORPHE_EXTRAS=["Change installer source","Disable Play Store updates"]' >> "$GITHUB_ENV"
+          fi
       - name: Apply full ${{ matrix.version }} catalog once
         id: patch_full
         shell: bash
@@ -152,7 +173,7 @@ jobs:
           assert len(expected) == 37 and expected == set(tiktok_patches), f'TikTok patch catalog mismatch: {sorted(expected ^ set(tiktok_patches))}'
           for name, config in tiktok_patches.items():
               config['enabled'] = True
-          required_extras = {'Change installer source', 'Disable Play Store updates'}
+          required_extras = set(json.loads(os.environ['MORPHE_EXTRAS']))
           extras_patches = extras.get('patches') or {}
           assert required_extras <= set(extras_patches), f'Missing Morphe extras: {sorted(required_extras - set(extras_patches))}'
           for name, config in extras_patches.items():
@@ -160,7 +181,7 @@ jobs:
               if name == 'Change installer source':
                   config.setdefault('options', {})['packageInstallerName'] = 'com.android.vending'
           path.write_text(json.dumps(data, indent=2) + '\n')
-          print(f'Explicitly enabled {len(tiktok_patches)} TikTok patches and 2 Morphe extras')
+          print(f'Explicitly enabled {len(tiktok_patches)} TikTok patches and {len(required_extras)} Morphe extras')
           PY
           config_code=$?
           if [ "$config_code" -ne 0 ]; then echo "exit_code=$config_code" >> "$GITHUB_OUTPUT"; exit 0; fi
@@ -185,7 +206,7 @@ jobs:
         run: |
           set +e
           python3 - <<'PY'
-          import json, sys
+          import json, os, sys
           from pathlib import Path
           package = "com.zhiliaoapp.musically"
           version = "${{ matrix.version }}"
@@ -212,7 +233,7 @@ jobs:
               applied = {item if isinstance(item, str) else item.get("name") for item in (data.get("appliedPatches") or [])}
               failed = data.get("failedPatches") or []
               missing = sorted(expected - applied)
-              extras = {"Change installer source", "Disable Play Store updates"}
+              extras = set(json.loads(os.environ['MORPHE_EXTRAS']))
               unexpected = sorted(applied - expected - extras)
               missing_extras = sorted(extras - applied)
               print(f"full catalog: applied={len(applied)} expected={len(expected)} failed={len(failed)}")
@@ -225,7 +246,7 @@ jobs:
               if unexpected:
                   failures.append(f"full catalog: unexpected applied patches: {unexpected}")
               if missing_extras:
-                  failures.append(f"full catalog: stable Morphe extras not applied: {missing_extras}")
+                  failures.append(f"full catalog: Morphe extras not applied: {missing_extras}")
               if len(expected) != 37:
                   failures.append("full catalog: generated metadata did not select all 37 ${{ matrix.version }} patches")
 
@@ -255,7 +276,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tiktok-${{ matrix.version }}-acceptance
+          name: tiktok-${{ matrix.version }}-${{ matrix.profile }}-acceptance
           path: |
             morphe-full.log
             morphe-full-result.json
@@ -276,16 +297,16 @@ jobs:
       - name: Verify app and extension linkage in both directions
         run: java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/VerifyHooks.java /tmp/tiktok-full-patched.apk
 
-      - name: Upgrade from 46.7.3 and test BlueIT on Android 15
+      - name: Test BlueIT on Android API ${{ matrix.api }}
         if: matrix.version == '48.4.2'
         timeout-minutes: 24
         env:
-          API_LEVEL: '35'
+          API_LEVEL: ${{ matrix.api }}
         shell: bash
         run: |
           set -euo pipefail
           test -s /tmp/tiktok-full-patched.apk
-          echo 'CATALOG=PASS COUNT=39'
+          echo 'CATALOG=PASS PROFILE=${{ matrix.profile }}'
           tmp=$(mktemp -d)
           trap 'rm -rf -- "$tmp"' EXIT
           export PROBE_KS_PASS="$(openssl rand -hex 24)"
@@ -301,6 +322,10 @@ jobs:
           "$BT/zipalign" -f -P 16 4 "$tmp/probe-raw.apk" "$tmp/probe-aligned.apk"
           "$BT/apksigner" sign --ks "$tmp/test.p12" --ks-pass env:PROBE_KS_PASS \
             --v4-signing-enabled false --out "$tmp/probe.apk" "$tmp/probe-aligned.apk"
+          if [[ "${{ matrix.profile }}" == manager-dev ]]; then
+            bash scripts/tiktok/smoke.sh "$tmp/test.apk" "$tmp/probe.apk" all
+            exit 0
+          fi
           # Build the previous version with the same full selection and disposable signing identity.
           curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140 Safari/537.36' \
             'https://d.apkpure.net/b/APK/com.zhiliaoapp.musically?versionCode=2024607030' -o "$tmp/previous.apk"

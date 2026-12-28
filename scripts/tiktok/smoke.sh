@@ -225,7 +225,7 @@ for key in ("functions", "functionChecks", "functionFailures"):
 sections = "8"
 if (not re.search(r"^CODE -1$", result, re.M)
         or fields.get("probe") != "PASS" or fields.get("flags") != "27/27"
-        or fields.get("functions") != "36/36" or fields.get("sections") != sections):
+        or fields.get("functions") != "38/38" or fields.get("sections") != sections):
     for key in ("stage", "flags", "mismatch", "failureType"):
         if re.fullmatch(r"[a-zA-Z0-9_,/]{1,800}", fields.get(key, "")):
             print(f"{key}={fields[key]}")
