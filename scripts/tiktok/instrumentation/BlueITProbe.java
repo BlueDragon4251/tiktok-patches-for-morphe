@@ -99,7 +99,7 @@ public final class BlueITProbe {
     private static String detail(Throwable error) {
         Throwable cause = error.getCause() == null ? error : error.getCause();
         for (StackTraceElement frame : error.getStackTrace()) {
-            if (frame.getClassName().startsWith("dev.blueit.smoke.")) {
+            if (frame.getClassName().startsWith("dev.blueit.smoke.") && !"require".equals(frame.getMethodName())) {
                 return cause.getClass().getSimpleName() + "_" + frame.getLineNumber();
             }
         }

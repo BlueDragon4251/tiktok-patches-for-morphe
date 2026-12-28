@@ -186,7 +186,9 @@ if profile == "stock":
 
 # Replace the tested APK with a disposable copy carrying only the in-process test harness.
 shell("am", "force-stop", pkg)
-subprocess.run(["adb", "-s", "emulator-5580", "install", "-r", "--abi", "arm64-v8a", probe],
+# This is a private, newly created AVD. Keep app data out of the second cold launch.
+subprocess.run(["adb", "-s", "emulator-5580", "uninstall", pkg], timeout=60, check=True)
+subprocess.run(["adb", "-s", "emulator-5580", "install", "--abi", "arm64-v8a", probe],
                timeout=200, check=True)
 shell("logcat", "-c")
 launch("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-n", entry)

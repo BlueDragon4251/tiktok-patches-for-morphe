@@ -75,6 +75,10 @@ class ProbeCopy {
              ZipOutputStream target = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(args[2])))) {
             for (ZipEntry e : Collections.list(apk.entries())) {
                 String name = e.getName();
+                // The test DEX has new checksums and method indexes. The original ART
+                // baseline is optional and its entries no longer describe the test copy.
+                if (name.equals("assets/art-profile/baseline.prof") ||
+                        name.equals("assets/art-profile/baseline.profm")) continue;
                 byte[] original;
                 try (InputStream input = apk.getInputStream(e)) { original = input.readAllBytes(); }
                 byte[] bytes = original;
