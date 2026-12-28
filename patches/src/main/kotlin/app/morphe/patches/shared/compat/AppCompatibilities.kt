@@ -233,7 +233,7 @@ internal object AppCompatibilities {
             name = "TikTok",
             packageName = "com.zhiliaoapp.musically",
             appIconColor = TIKTOK_COLOR,
-            targets = listOf(AppTarget("46.7.3"), AppTarget("48.4.2", true)),
+            targets = listOf(AppTarget("46.7.3"), AppTarget("48.4.2", isExperimental = true)),
         ),
     )
 

@@ -209,3 +209,33 @@ jobs:
           test "${{ steps.patch_full.outputs.exit_code }}" = "0"
           test "${{ steps.validate.outputs.exit_code }}" = "0"
 
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify the original TikTok APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140 Safari/537.36' \
+            'https://d.apkpure.net/b/APK/com.zhiliaoapp.musically?versionCode=2024804020' -o candidate.apk
+          echo '18eaa8e778651cf22175d6856762ec4fbf901cdd8fdf728368824a8b891e6c83  candidate.apk' | sha256sum -c
+          BT="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1 | xargs dirname)"
+          echo "BT=$BT" >> "$GITHUB_ENV"
+          "$BT/apksigner" verify --print-certs candidate.apk | tee signer.txt
+          grep -F 'certificate SHA-256 digest: 9041803e91bcb814b4b4399fb5c85a91640b755e5e8ba76813814bf4cf2ab5ba' signer.txt
+          "$BT/aapt" dump badging candidate.apk > badging.txt
+          head -1 badging.txt
+          grep -F "package: name='com.zhiliaoapp.musically' versionCode='2024804020' versionName='48.4.2'" badging.txt
+      - name: Inspect Android contracts
+        run: |
+          curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-desktop/releases/download/v2.9.0/morphe-desktop-2.9.0-all.jar -o morphe-desktop.jar
+          echo '3da858a137836cf0c98499183320d8689a4df90c7fc62e560156ff6c9d4b54bd  morphe-desktop.jar' | sha256sum -c
+          java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk
