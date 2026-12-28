@@ -289,6 +289,18 @@ public class ThemeRuntimeRegressionTest {
     }
 
     @Test
+    public void centerUsesDarkInsetsWithoutOverwritingTheWebRenderer() {
+        FrameLayout frame = block(profile, 0x7f0a6dd0);
+        FrameLayout body = block(frame, 0x7f0a0180);
+        frame.setBackgroundColor(Color.WHITE);
+        ThemePanelContrast.sparkInsets(decor, body);
+        assertTrue(ThemePanelContrast.ownsPlane(frame));
+        assertNull(body.getBackground());
+        ThemePanelContrast.restore(decor);
+        assertEquals(Color.WHITE, ((ColorDrawable) frame.getBackground()).getColor());
+    }
+
+    @Test
     public void playlistNeedsTheFullStripBeforeRecoloringAnonymousLabels() {
         FrameLayout strip = block(block(block(profile, 0x7f0a3be4), 0x7f0a19d9), 0x7f0a6dc1);
         android.widget.TextView label = new android.widget.TextView(activity);

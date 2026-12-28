@@ -37,6 +37,15 @@ final class ThemePanelContrast {
         return value != null && value.plane != null && view.getBackground() == value.plane;
     }
 
+    static void sparkInsets(View root, View panel) {
+        if (panel.getId() == 0x7f0a6dd0) return;
+        ThemePanelContrast theme = new ThemePanelContrast(root.getContext());
+        View wrapper = root.findViewById(0x7f0a6dd0);
+        if (wrapper != null) theme.plane(wrapper);
+        View bar = root.findViewById(android.R.id.navigationBarBackground);
+        if (bar != null) theme.plane(bar);
+    }
+
     static void settingsInsets(View root) {
         // On edge-to-edge builds, the areas outside hb_ are drawn by the host, not system bars.
         View host = root.findViewById(0x7f0a625f);
@@ -259,18 +268,21 @@ final class ThemePanelContrast {
             ink((TextView) title, Color.WHITE);
             shadow((TextView) title);
         }
-        if (search instanceof ImageView) {
-            icon((ImageView) search, true, Color.WHITE);
-            // Some TuxIconViews repaint the icon in their own draw pass. Keep the
-            // original hit target and draw a high-contrast outline above that pass.
-            if ("TuxIconView".equals(search.getClass().getSimpleName()) && search.getWidth() > 0) {
-                Saved state = CHANGES.get(search);
-                if (state.lens == null) {
-                    state.lens = new SearchLens();
-                    search.getOverlay().add(state.lens);
-                }
-                state.lens.setBounds(0, 0, search.getWidth(), search.getHeight());
+        SparkPanel.stage(32768);
+        if (search instanceof ImageView) icon((ImageView) search, true, Color.WHITE);
+        // The right-hand button slot is the last child of the header. Its icon
+        // is rebound during playback. Keep the outline on the stable parent.
+        if (search != null && actions.getParent() == header && actions.getVisibility() == View.VISIBLE
+                && actions.getWidth() > 0 && actions.getWidth() < header.getWidth() / 4
+                && actions.getHeight() > 0 && actions.getRight() >= header.getWidth() * .90f) {
+            SparkPanel.stage(65536);
+            Saved state = CHANGES.get(header);
+            if (state == null) state = save(header);
+            if (state.lens == null) {
+                state.lens = new SearchLens();
+                header.getOverlay().add(state.lens);
             }
+            state.lens.setBounds(actions.getLeft(), actions.getTop(), actions.getRight(), actions.getBottom());
         }
         FeedOverlayContrast.friends(header);
         View panel = header.getParent() instanceof View ? (View) header.getParent() : null;
@@ -424,25 +436,25 @@ final class ThemePanelContrast {
             if (state == null) state = save(view);
             if (state.liveWidth == view.getWidth() && state.liveColor == color) return;
             android.graphics.RuntimeShader shader = new android.graphics.RuntimeShader(
-                    "uniform shader src; uniform float width; uniform float3 ink;" +
+                    "uniform shader src; uniform float width; uniform float dp; uniform float3 ink;" +
                     "half4 main(float2 p) { half4 c = src.eval(p);" +
                     "if(c.a < 0.13 || (p.x < width*0.21 && p.y > width*0.11 && p.y < width*1.16)) return c;" +
-                    // The view already paints the theme behind its lettering. Use its empty
-                    // right padding as a same-row reference, keeping the panel itself intact.
-                    "half4 edge = src.eval(float2(width-2.0,p.y));" +
-                    // The first two LIVE tiles include horizontal gradients. Equal
-                    // neighbours above and below are backing pixels, not letter strokes.
-                    "float dy = max(2.0, width * 0.006);" +
-                    "half4 up = src.eval(p-float2(0.0,dy)); half4 down = src.eval(p+float2(0.0,dy));" +
-                    "float localDelta = max(max(length(c-up),length(c-down))," +
-                    "max(length(c-src.eval(p+float2(dy,0.0))),length(c-src.eval(p-float2(dy,0.0)))));" +
-                    "float delta = min(length(c.rgb-edge.rgb)+abs(c.a-edge.a),localDelta);" +
+                    // First two promoted rows have a horizontal gradient. Compare with
+                    // the blank padding in the same column so edges do not become ink.
+                    "float y = p.y/dp - 44.0;" +
+                    "bool gradient = y >= 0.0 && y < 80.0;" +
+                    "if(gradient && abs(mod(y,40.0)-18.0)>10.0) return c;" +
+                    "float2 refPos = gradient ? float2(p.x,(48.0+40.0*floor(y/40.0))*dp)" +
+                    ":float2(width-2.0,p.y);" +
+                    "half4 edge = src.eval(refPos);" +
+                    "float delta = length(c.rgb-edge.rgb)+abs(c.a-edge.a);" +
                     "float3 rgb = c.rgb / c.a; float hi = max(max(rgb.r,rgb.g),rgb.b);" +
                     "float lo = min(min(rgb.r,rgb.g),rgb.b);" +
                     "float mask = smoothstep(0.008,0.055,delta)*(1.0-smoothstep(0.20,0.50,hi))" +
                     "*(1.0-smoothstep(0.05,0.18,hi-lo));" +
                     "return half4(mix(rgb,ink,mask)*c.a,c.a); }");
             shader.setFloatUniform("width", (float) view.getWidth());
+            shader.setFloatUniform("dp", view.getResources().getDisplayMetrics().density);
             shader.setFloatUniform("ink", Color.red(color)/255f, Color.green(color)/255f, Color.blue(color)/255f);
             view.setRenderEffect(android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "src"));
             state.liveWidth = view.getWidth();
