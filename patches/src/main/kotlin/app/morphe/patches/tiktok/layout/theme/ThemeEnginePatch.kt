@@ -47,7 +47,12 @@ private const val SETTINGS_COMPOSE_FRAGMENT =
     "Lcom/ss/android/ugc/aweme/setting/ui/rvmpcompose/SettingsComposeRvmpFragment;"
 private const val PROFILE_SIDEBAR_FRAGMENT =
     "Lcom/ss/android/ugc/aweme/sidebar/profile/ProfileSidebarPageFragment;"
-private const val SETTINGS_COMPOSE_RENDERER = "LX/0VGt;"
+// Match a complete renderer family from a single APK. Do not mix obfuscated types
+// across versions just because the method accepts a list and a Compose mask.
+private val settingsRenderers = mapOf(
+    "LX/0VGt;" to listOf("LX/0VSj;", "Ljava/util/List;", "LX/008m;", "I"), // 46.7.3
+    "LX/0vZB;" to listOf("LX/0vT7;", "Ljava/util/List;", "LX/008l;", "I"), // 48.4.2
+)
 private var composePaletteType = ""
 
 private class NativeRootFingerprint(owner: String) : Fingerprint(
@@ -193,30 +198,16 @@ private object ComposePaletteProviderFingerprint : Fingerprint(
 /** Inner group/list renderer used by SettingsComposeRvmpFragment. */
 private object SettingsComposeGroupRendererFingerprint : Fingerprint(
     custom = { method, classDef ->
-        classDef.endsWith(SETTINGS_COMPOSE_RENDERER) &&
-            method.name == "LIZ" &&
-            method.parameterTypes == listOf(
-                "LX/0VSj;",
-                "Ljava/util/List;",
-                "LX/008m;",
-                "I",
-            ) &&
-            method.returnType == "V"
+        method.name == "LIZ" && method.returnType == "V" &&
+            method.parameterTypes == settingsRenderers[classDef.type]
     },
 )
 
 /** Outer Settings & privacy Compose renderer. */
 private object SettingsComposeScreenRendererFingerprint : Fingerprint(
     custom = { method, classDef ->
-        classDef.endsWith(SETTINGS_COMPOSE_RENDERER) &&
-            method.name == "LIZIZ" &&
-            method.parameterTypes == listOf(
-                "LX/0VSj;",
-                "Ljava/util/List;",
-                "LX/008m;",
-                "I",
-            ) &&
-            method.returnType == "V"
+        method.name == "LIZIZ" && method.returnType == "V" &&
+            method.parameterTypes == settingsRenderers[classDef.type]
     },
 )
 

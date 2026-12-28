@@ -14,8 +14,7 @@ import app.morphe.patches.tiktok.misc.settings.SettingsStatusLoadFingerprint
 import app.morphe.util.getReference
 
 private const val FEATURE_CONTROLS_CLASS_DESCRIPTOR = "Lapp/morphe/extension/tiktok/featurecontrols/FeatureControls;"
-private const val CAPTCHA_CALLBACK_DESCRIPTOR = "LX/17qC;"
-private const val LIVE_CAPTCHA_CALLBACK_DESCRIPTOR = "LX/1NRi;"
+
 
 private object CaptchaPopupFingerprint : Fingerprint(
     definingClass = "/sec/SecApiImpl;",
@@ -24,7 +23,7 @@ private object CaptchaPopupFingerprint : Fingerprint(
     parameters = listOf(
         "Landroid/app/Activity;",
         "Ljava/lang/String;",
-        CAPTCHA_CALLBACK_DESCRIPTOR,
+        "L",
         "Landroidx/fragment/app/Fragment;",
     ),
     custom = { method, _ ->
@@ -39,7 +38,7 @@ private object LegacyCaptchaPopupFingerprint : Fingerprint(
     definingClass = "/sec/SecApiImpl;",
     name = "popCaptcha",
     returnType = "V",
-    parameters = listOf("Landroid/app/Activity;", "I", CAPTCHA_CALLBACK_DESCRIPTOR),
+    parameters = listOf("Landroid/app/Activity;", "I", "L"),
     custom = { method, _ ->
         method.implementation?.instructions?.any { instruction ->
             instruction.getReference<com.android.tools.smali.dexlib2.iface.reference.StringReference>()
@@ -52,7 +51,7 @@ private object OecCaptchaPopupFingerprint : Fingerprint(
     definingClass = "Lcom/tts/oecverify/verify/RiskControlService;",
     name = "execute",
     returnType = "Z",
-    parameters = listOf("LX/16eW;", "Lcom/tts/oecverify/BdTuringCallback;"),
+    parameters = listOf("L", "Lcom/tts/oecverify/BdTuringCallback;"),
 )
 
 private object LiveHostCaptchaPopupFingerprint : Fingerprint(
@@ -62,7 +61,7 @@ private object LiveHostCaptchaPopupFingerprint : Fingerprint(
     parameters = listOf(
         "Landroid/app/Activity;",
         "Ljava/lang/String;",
-        LIVE_CAPTCHA_CALLBACK_DESCRIPTOR,
+        "L",
         "Landroidx/fragment/app/Fragment;",
     ),
 )
@@ -82,6 +81,18 @@ val hideCaptchaPopupsPatch = bytecodePatch(
             "invoke-static {}, Lapp/morphe/extension/tiktok/settings/SettingsStatus;->enableCaptchaPopupSuppression()V",
         )
 
+        // Callback names are minified per build. Keep the two verified descriptor
+        // families together and retain the original cancellation path.
+        val callback = CaptchaPopupFingerprint.originalMethod.parameterTypes[2].toString()
+        val liveCallback = LiveHostCaptchaPopupFingerprint.originalMethod.parameterTypes[2].toString()
+        val request = OecCaptchaPopupFingerprint.originalMethod.parameterTypes[0].toString()
+        require(LegacyCaptchaPopupFingerprint.originalMethod.parameterTypes[2].toString() == callback &&
+            listOf(callback, liveCallback, request) in setOf(
+                listOf("LX/17qC;", "LX/1NRi;", "LX/16eW;"),
+                listOf("LX/0je4;", "LX/1bGB;", "LX/1UBB;"),
+            )
+        ) { "Unverified dialog callback family" }
+
         CaptchaPopupFingerprint.method.addInstructions(
             0,
             """
@@ -89,7 +100,7 @@ val hideCaptchaPopupsPatch = bytecodePatch(
                 move-result v0
                 if-eqz v0, :morphe_show_captcha_popup
                 if-eqz p3, :morphe_hide_captcha_popup_return
-                invoke-virtual {p3}, $CAPTCHA_CALLBACK_DESCRIPTOR->LIZJ()V
+                invoke-virtual {p3}, $callback->LIZJ()V
                 :morphe_hide_captcha_popup_return
                 return-void
                 :morphe_show_captcha_popup
@@ -104,7 +115,7 @@ val hideCaptchaPopupsPatch = bytecodePatch(
                 move-result v0
                 if-eqz v0, :morphe_show_legacy_captcha_popup
                 if-eqz p3, :morphe_hide_legacy_captcha_popup_return
-                invoke-virtual {p3}, $CAPTCHA_CALLBACK_DESCRIPTOR->LIZJ()V
+                invoke-virtual {p3}, $callback->LIZJ()V
                 :morphe_hide_legacy_captcha_popup_return
                 return-void
                 :morphe_show_legacy_captcha_popup
@@ -136,7 +147,7 @@ val hideCaptchaPopupsPatch = bytecodePatch(
                 move-result v0
                 if-eqz v0, :morphe_show_live_captcha_popup
                 if-eqz p3, :morphe_hide_live_captcha_popup_return
-                invoke-interface {p3}, $LIVE_CAPTCHA_CALLBACK_DESCRIPTOR->LIZJ()V
+                invoke-interface {p3}, $liveCallback->LIZJ()V
                 :morphe_hide_live_captcha_popup_return
                 return-void
                 :morphe_show_live_captcha_popup
