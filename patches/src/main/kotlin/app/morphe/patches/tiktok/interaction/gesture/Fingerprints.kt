@@ -90,7 +90,7 @@ internal fun BytecodePatchContext.resolveGestureTargets(): GestureTargets {
     val targets = candidates.singleOrNull() ?: throw PatchException(
         "Gesture remapper: expected one portrait gesture listener, found ${candidates.map { it.owner }}",
     )
-    println("[BlueITGestureDiscovery] $targets")
+    app.morphe.patches.tiktok.shared.discovery.blueItInfo("[BlueITGestureDiscovery] $targets")
     return targets
 }
 

@@ -58,7 +58,7 @@ internal fun BytecodePatchContext.appAbOwners(): List<String> {
             owners.add(owner.type)
         }
     }
-    println("[BlueIT AB] typed readers: $owners")
+    app.morphe.patches.tiktok.shared.discovery.blueItInfo("[BlueIT AB] typed readers: $owners")
     return owners
 }
 

@@ -26,6 +26,7 @@ open class TikTokFingerprint(
     custom: ((Method, ClassDef) -> Boolean)? = null,
 ) : Fingerprint(definingClass = definingClass, name = name, accessFlags = accessFlags,
     returnType = returnType, parameters = parameters, filters = filters, strings = strings, custom = custom) {
+    private val declaredStrings = strings
     private val declaredHook = javaClass.name + ":" + definingClass.orEmpty() + ":" + name.orEmpty()
     init { instances.add(this) }
     companion object {
@@ -76,7 +77,7 @@ open class TikTokFingerprint(
                     "owner" to method?.definingClass, "name" to method?.name,
                     "parameters" to method?.parameterTypes, "returns" to method?.returnType,
                     "registers" to original?.implementation?.registerCount,
-                    "declaredStrings" to fingerprint.strings,
+                    "declaredStrings" to fingerprint.declaredStrings,
                     "tokens" to evidence,
                     "structuralSha256" to evidence?.let {
                         MessageDigest.getInstance("SHA-256").digest(it.joinToString("\n").toByteArray(Charsets.UTF_8))
@@ -86,8 +87,18 @@ open class TikTokFingerprint(
             }
             File("tiktok-hook-report.json").writeText(GsonBuilder().setPrettyPrinting().create()
                 .toJson(mapOf("schema" to 1, "fingerprints" to entries)))
-            println("[BlueIT Hook Discovery] recorded ${entries.size} fingerprints in tiktok-hook-report.json")
+            blueItInfo("[BlueIT Hook Discovery] recorded ${entries.size} fingerprints in tiktok-hook-report.json")
             originalClasses.clear()
         }
+    }
+}
+
+/** Manager classifies raw Android stdout as STDIO warnings. Preserve the same diagnostics
+ * at INFO level there, and leave the machine-readable lines unchanged for desktop reports. */
+internal fun blueItInfo(message: String) {
+    if (System.getProperty("java.vm.name") == "Dalvik") {
+        java.util.logging.Logger.getLogger("BlueIT").info(message)
+    } else {
+        println(message)
     }
 }

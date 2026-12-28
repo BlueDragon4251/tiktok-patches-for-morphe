@@ -31,7 +31,7 @@ jobs:
       - name: Build and test extensions and patch bundle
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: ./gradlew -Pversion=1.2.3-dev.4842${{ github.run_number }} :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:tiktok:testDebugUnitTest --no-daemon
+        run: ./gradlew -Pversion=1.2.3-dev.4842${{ github.run_number }} :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:tiktok:testDebugUnitTest --no-daemon --continue
       - name: Select the runtime bundle
         shell: bash
         run: |

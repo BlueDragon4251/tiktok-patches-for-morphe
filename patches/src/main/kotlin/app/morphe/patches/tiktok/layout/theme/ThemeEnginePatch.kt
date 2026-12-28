@@ -282,7 +282,7 @@ val themeEnginePatch = bytecodePatch(
             inbox, MainBottomNavigationDividerFingerprint,
             ComposePaletteProviderFingerprint).forEach { fingerprint ->
             val matches = fingerprint.matchAll(1..1)
-            println("[BlueIT Hook Contract] ${fingerprint.javaClass.simpleName}: ${matches.single().originalMethod}")
+            app.morphe.patches.tiktok.shared.discovery.blueItInfo("[BlueIT Hook Contract] ${fingerprint.javaClass.simpleName}: ${matches.single().originalMethod}")
         }
 
         SettingsStatusLoadFingerprint.method.addInstruction(
@@ -395,7 +395,7 @@ val themeEnginePatch = bytecodePatch(
         val pagerDraw = NativePagerDrawFingerprint.matchAll(1..1).single().method
         pagerDraw.addInstruction(0,
             "invoke-static/range {p0 .. p0}, Lapp/morphe/extension/tiktok/theme/ThemeNativeTargets;->beforePagerDraw(Landroid/view/ViewGroup;)V")
-        println("[BlueIT Pager Draw Contract] $pagerType -> ${pagerClass.type}->dispatchDraw")
+        app.morphe.patches.tiktok.shared.discovery.blueItInfo("[BlueIT Pager Draw Contract] $pagerType -> ${pagerClass.type}->dispatchDraw")
 
         if (classicProfileLayout == true) {
             val method = ProfileLeftAlignFingerprint.matchAll(1..1).single().method
@@ -408,7 +408,7 @@ val themeEnginePatch = bytecodePatch(
             // on the zero assignment so both branches select the same complete classic layout.
             method.replaceInstruction(index, "const/16 v$register, 0x0")
             method.addInstruction(index + 1, "sput-boolean v$register, ${field.definingClass}->${field.name}:Z")
-            println("[BlueIT Profile Layout Contract] profile_left_align disabled at ${field.definingClass}->${field.name}")
+            app.morphe.patches.tiktok.shared.discovery.blueItInfo("[BlueIT Profile Layout Contract] profile_left_align disabled at ${field.definingClass}->${field.name}")
         }
 
         // sh()/rc() write the 0.5dp separator; showBottomTab() resolves the actual tab bar.
