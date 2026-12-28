@@ -120,6 +120,32 @@ public class ThemeRuntimeRegressionTest {
     }
 
     @Test
+    public void feedRestylesFrameworkTabTitlesAndAnonymousActionsButLeavesBadgesAlone() {
+        FrameLayout tabs = block(block(profile, 0x7f0a8624), 0x7f0a6d86);
+        android.widget.TextView tab = new android.widget.TextView(activity);
+        tab.setId(android.R.id.text1);
+        tab.setTextColor(Color.BLACK);
+        tabs.addView(tab);
+        android.widget.TextView counter = new android.widget.TextView(activity);
+        counter.setId(0x7f0a1111);
+        counter.setTextColor(Color.MAGENTA);
+        tabs.addView(counter);
+        android.widget.TextView action = new android.widget.TextView(activity);
+        action.setTextColor(Color.BLACK);
+        block(block(profile, 0x7f0a8843), 0x7f0a1a04).addView(action);
+        FeedOverlayContrast.refresh(profile);
+        assertEquals(Color.WHITE, tab.getCurrentTextColor());
+        assertEquals(Color.WHITE, action.getCurrentTextColor());
+        assertEquals(Color.MAGENTA, counter.getCurrentTextColor());
+        assertNotNull(tabs.getBackground());
+        ThemeStateStore.saveUserPreset(activity, "default");
+        FeedOverlayContrast.refresh(profile);
+        assertNull(tabs.getBackground());
+        assertEquals(Color.BLACK, tab.getCurrentTextColor());
+        assertEquals(Color.BLACK, action.getCurrentTextColor());
+    }
+
+    @Test
     public void commentDialogMatchesOnlyTheDirectOuterColumnAndRestoresItsControlLayers() throws Exception {
         FrameLayout sheet = new FrameLayout(activity);
         FrameLayout column = new FrameLayout(activity);
@@ -145,12 +171,79 @@ public class ThemeRuntimeRegressionTest {
         assertEquals(false, invoke(ThemePanelContrast.class, "commentSheet", new Class<?>[]{ViewGroup.class}, sheet));
         sheet.setAlpha(1f);
         column.setBackgroundColor(Color.WHITE);
+        sheet.layout(0, 100, 400, 700);
+        column.layout(0, 0, 400, 600);
+        content.layout(0, 0, 400, 600);
         ThemePanelContrast.recognizeDialog(profile);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
         assertNull(controls.getBackground());
-        assertTrue(ThemePanelContrast.ownsPlane(column));
-        ThemePanelContrast.restore(profile);
+        assertEquals(ThemeEngine.surfaceColor(activity) | Color.BLACK, ((ColorDrawable) column.getBackground()).getColor());
+        sheet.setVisibility(View.GONE);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
         assertEquals(Color.WHITE, ((ColorDrawable) column.getBackground()).getColor());
         assertNull(column.getBackgroundTintList());
+    }
+
+    private FrameLayout block(ViewGroup parent, int id) {
+        FrameLayout view = new FrameLayout(activity);
+        view.setId(id);
+        parent.addView(view);
+        view.layout(0, 0, 350, 300);
+        return view;
+    }
+
+    @Test
+    public void chatInkOnlyAffectsKnownMetadataAndComposerAndRestores() {
+        FrameLayout chat = block(block(profile, 0x7f0a1523), 0x7f0a1517);
+        FrameLayout list = block(chat, 0x7f0a69bc);
+        FrameLayout input = block(block(chat, 0x7f0a9471), 0x7f0a3b65);
+        android.widget.EditText field = new android.widget.EditText(activity);
+        field.setTextColor(Color.BLACK);
+        field.setHintTextColor(Color.DKGRAY);
+        input.addView(field);
+        android.widget.TextView stamp = new android.widget.TextView(activity);
+        stamp.setId(0x7f0a501c);
+        stamp.setTextColor(Color.BLACK);
+        list.addView(stamp);
+        android.widget.TextView bubble = new android.widget.TextView(activity);
+        bubble.setId(0x7f0a386b);
+        bubble.setTextColor(Color.MAGENTA);
+        list.addView(bubble);
+        ThemePanelContrast.visible(decor);
+        assertEquals(ThemeEngine.secondaryTextColor(activity), stamp.getCurrentTextColor());
+        assertEquals(ThemeEngine.secondaryTextColor(activity), field.getCurrentHintTextColor());
+        assertEquals(ThemeEngine.textColor(activity), field.getCurrentTextColor());
+        assertEquals(Color.MAGENTA, bubble.getCurrentTextColor());
+        ThemeStateStore.saveUserPreset(activity, "default");
+        ThemePanelContrast.visible(decor);
+        assertEquals(Color.BLACK, stamp.getCurrentTextColor());
+        assertEquals(Color.DKGRAY, field.getCurrentHintTextColor());
+        assertEquals(Color.BLACK, field.getCurrentTextColor());
+    }
+
+    @Test
+    public void communityTargetsTheGutterAndFooterWhileLeavingThumbnailsAlone() {
+        FrameLayout page = block(profile, 0x7f0a29ed);
+        View gap = block(page, 0x7f0a29ec);
+        gap.setBackgroundColor(Color.WHITE);
+        FrameLayout grid = block(block(page, 0x7f0a69fc), 0x7f0a29c6);
+        FrameLayout tile = block(grid, 0x7f0a61df);
+        View poster = block(tile, 0x7f0a39ca);
+        android.widget.TextView description = new android.widget.TextView(activity);
+        description.setId(0x7f0a93f8);
+        description.setTextColor(Color.BLACK);
+        block(tile, 0x7f0a29df).addView(description);
+        page.setAlpha(0f);
+        ThemePanelContrast.visible(decor);
+        assertEquals(Color.BLACK, description.getCurrentTextColor());
+        page.setAlpha(1f);
+        ThemePanelContrast.visible(decor);
+        assertEquals(ThemeEngine.textColor(activity), description.getCurrentTextColor());
+        assertTrue(ThemePanelContrast.ownsPlane(gap));
+        assertNull(poster.getBackground());
+        ThemePanelContrast.restore(decor);
+        assertEquals(Color.WHITE, ((ColorDrawable) gap.getBackground()).getColor());
+        assertEquals(Color.BLACK, description.getCurrentTextColor());
     }
 
     @Test

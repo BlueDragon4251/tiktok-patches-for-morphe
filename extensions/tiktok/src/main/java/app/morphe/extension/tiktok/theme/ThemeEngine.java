@@ -95,6 +95,7 @@ public final class ThemeEngine {
 
                 @Override
                 public void onActivityPaused(Activity activity) {
+                    SparkPanel.departing(activity);
                 }
 
                 @Override
@@ -152,6 +153,8 @@ public final class ThemeEngine {
             View decor = window.getDecorView();
             if (decor == null) return;
 
+            ThemeRealtimeUiGuard.install(activity);
+            ProfileContrast.watch(activity, decor);
             decor.post(() -> safeApplyActivity(activity));
             decor.postDelayed(() -> safeApplyActivity(activity), 300L);
             decor.postDelayed(() -> safeApplyActivity(activity), 900L);
@@ -230,6 +233,10 @@ public final class ThemeEngine {
         applying = true;
 
         try {
+            if (activity.getClass().getName().endsWith(".SparkActivity")) {
+                SparkPanel.apply(activity);
+                return;
+            }
             String preset = normalizedPreset();
             if ("default".equals(preset)) {
                 Window current = activity.getWindow();
@@ -247,9 +254,6 @@ public final class ThemeEngine {
             Window window = activity.getWindow();
             if (window == null) return;
 
-            // Spark owns its web page and the status-bar background. Never force light
-            // icons on top of a white web page.
-            if (activity.getClass().getName().endsWith(".SparkActivity")) return;
             int opaqueBackground = opaque(palette.background);
             int opaqueSurface = compositeOver(palette.surface, opaqueBackground);
 

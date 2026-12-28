@@ -1,0 +1,201 @@
+package app.morphe.extension.tiktok.theme;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Paint;
+import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
+import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsetsController;
+import android.webkit.WebView;
+
+import java.lang.ref.WeakReference;
+import java.util.WeakHashMap;
+
+/** UI thread only. Spark also hosts unrelated pages, so the shared frame IDs alone never opt in. */
+@SuppressWarnings("deprecation")
+final class SparkPanel {
+    private static final String ACTIVITY = "com.bytedance.hybrid.spark.page.SparkActivity";
+    private static final WeakHashMap<Activity, Binding> ACTIVE = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> FROM_PREFERENCES = new WeakHashMap<>();
+    private static long preferencesUntil;
+
+    // The keyword renderer has no native title. Only admit it on the next navigation out
+    // of the content preferences list. Never inspect a keyword or the destination URL.
+    static void departing(Activity activity) {
+        preferencesUntil = 0;
+        try {
+            if (!"com.ss.android.ugc.aweme.host.TikTokHostActivity".equals(activity.getClass().getName())) return;
+            View root = activity.getWindow().getDecorView();
+            View first = root.findViewById(0x7f0a2c30); // knc
+            View second = root.findViewById(0x7f0a6bb4); // wiv
+            if (first != null && second != null && first.getParent() == second.getParent()) {
+                preferencesUntil = SystemClock.uptimeMillis() + 10000L;
+            }
+        } catch (RuntimeException | LinkageError ignored) { }
+    }
+
+    static void apply(Activity activity) {
+        if (activity == null || !ACTIVITY.equals(activity.getClass().getName())) return;
+        try {
+            Window window = activity.getWindow();
+            if (window == null) return;
+            if (!FROM_PREFERENCES.containsKey(activity)) {
+                FROM_PREFERENCES.put(activity, preferencesUntil > SystemClock.uptimeMillis());
+                preferencesUntil = 0;
+            }
+            Binding binding = ACTIVE.get(activity);
+            View frame = activity.isFinishing() || ThemeEngine.isDefaultPreset() || !ThemeEngine.isDarkUi(activity)
+                    ? null : frame(window.getDecorView(), activity);
+            if (binding != null && (frame == null || binding.target.get() != frame)) {
+                ACTIVE.remove(activity);
+                binding.restore(window);
+                binding = null;
+            }
+            if (frame == null) return;
+            if (binding == null) {
+                if (frame.getLayerType() != View.LAYER_TYPE_NONE || !frame.isHardwareAccelerated()) return;
+                binding = new Binding(frame, window);
+                ACTIVE.put(activity, binding);
+            }
+            int bg = ThemeEngine.backgroundColor(activity) | Color.BLACK;
+            int fg = ThemeEngine.textColor(activity) | Color.BLACK;
+            binding.update(window, frame, bg, fg);
+        } catch (RuntimeException | LinkageError ignored) {
+            Binding binding = ACTIVE.remove(activity);
+            if (binding != null) {
+                try { binding.restore(activity.getWindow()); } catch (RuntimeException | LinkageError ignoredAgain) { }
+            }
+        }
+    }
+
+    private static View frame(View root, Activity activity) {
+        View frame = root.findViewById(0x7f0a6dd0); // wxg, including the edge-to-edge insets
+        if (frame == null || !frame.isShown() || frame.getWidth() == 0) return null;
+        View content = frame.findViewById(0x7f0a0180); // cnz
+        if (content == null || !content.isShown()) return null;
+        View host = child(content, "0BED");
+        if (host == null) return null;
+        View browser = child(host, "WebKitView");
+        if (browser instanceof WebView) {
+            // Only match the renderer's title metadata. No document, URL, scripts or form fields.
+            CharSequence title = ((WebView) browser).getTitle();
+            if (title == null || title.length() == 0) title = activity.getTitle();
+            return centerTitle(title) ? frame : null;
+        }
+        return Boolean.TRUE.equals(FROM_PREFERENCES.get(activity))
+                && keywordPanel(child(host, "0D60")) ? frame : null;
+    }
+
+    private static boolean centerTitle(CharSequence title) {
+        return title != null && ("Aktivitätszentrum".contentEquals(title)
+                || "Aktivitätscenter".contentEquals(title) || "Activity center".contentEquals(title)
+                || "Activity Center".contentEquals(title) || "Activity centre".contentEquals(title));
+    }
+
+    private static View child(View view, String name) {
+        if (!(view instanceof ViewGroup)) return null;
+        ViewGroup group = (ViewGroup) view;
+        for (int i = 0; i < Math.min(8, group.getChildCount()); i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() == View.VISIBLE && name.equals(child.getClass().getSimpleName())) return child;
+        }
+        return null;
+    }
+
+    private static boolean keywordPanel(View renderer) {
+        if (!(renderer instanceof ViewGroup) || child(renderer, "1Oar") == null) return false;
+        int width = renderer.getWidth(), height = renderer.getHeight();
+        View back = child(renderer, "0E0e");
+        if (back == null || back.getLeft() > width / 4 || back.getTop() > height / 4) return false;
+        ViewGroup group = (ViewGroup) renderer;
+        boolean header = false, action = false;
+        for (int i = 0; i < Math.min(8, group.getChildCount()); i++) {
+            View part = group.getChildAt(i);
+            if (part.getVisibility() != View.VISIBLE || !"AndroidView".equals(part.getClass().getSimpleName())) continue;
+            if (part.getTop() < height / 4 && part.getWidth() >= width * .9f) header = true;
+            if (part.getTop() > height * .65f && part.getWidth() > width * .6f
+                    && child(part, "0DWS") != null) action = true;
+        }
+        return header && action;
+    }
+
+    // Map black ink to the theme foreground and white paper to its background in one draw.
+    // Keep each channel's offset from luma so coloured controls are not turned into negatives.
+    static Paint palette(int background, int foreground) {
+        float[] matrix = new float[20];
+        for (int row = 0; row < 3; row++) {
+            int shift = 16 - 8 * row;
+            int ink = (foreground >>> shift) & 255;
+            float delta = (((background >>> shift) & 255) - ink) / 255f - 1f;
+            int i = row * 5;
+            matrix[i] = delta * .2126f;
+            matrix[i + 1] = delta * .7152f;
+            matrix[i + 2] = delta * .0722f;
+            matrix[i + row] += 1f;
+            matrix[i + 4] = ink;
+        }
+        matrix[18] = 1f;
+        Paint paint = new Paint();
+        paint.setColorFilter(new ColorMatrixColorFilter(matrix));
+        return paint;
+    }
+
+    private static final class Binding {
+        final WeakReference<View> target;
+        final int nativeStatus, nativeNav, nativeIcons;
+        ColorDrawable backing;
+        int bg, fg;
+
+        Binding(View frame, Window window) {
+            target = new WeakReference<>(frame);
+            nativeStatus = window.getStatusBarColor();
+            nativeNav = window.getNavigationBarColor();
+            nativeIcons = icons(window, -1);
+        }
+
+        void update(Window window, View frame, int background, int foreground) {
+            if (bg != background || fg != foreground) {
+                if (frame.getBackground() == null) frame.setBackground(backing = new ColorDrawable(Color.WHITE));
+                frame.setLayerType(View.LAYER_TYPE_HARDWARE, palette(background, foreground));
+                bg = background;
+                fg = foreground;
+            }
+            if (window.getStatusBarColor() != bg) window.setStatusBarColor(bg);
+            if (window.getNavigationBarColor() != bg) window.setNavigationBarColor(bg);
+            icons(window, 0);
+        }
+
+        void restore(Window window) {
+            View frame = target.get();
+            if (frame != null) {
+                if (frame.getLayerType() == View.LAYER_TYPE_HARDWARE) frame.setLayerType(View.LAYER_TYPE_NONE, null);
+                if (backing != null && frame.getBackground() == backing) frame.setBackground(null);
+            }
+            if (window.getStatusBarColor() == bg) window.setStatusBarColor(nativeStatus);
+            if (window.getNavigationBarColor() == bg) window.setNavigationBarColor(nativeNav);
+            if (icons(window, -1) == 0) icons(window, nativeIcons);
+        }
+    }
+
+    private static int icons(Window window, int desired) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller == null) return -1;
+            int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            int current = controller.getSystemBarsAppearance() & mask;
+            if (desired >= 0 && current != desired) controller.setSystemBarsAppearance(desired, mask);
+            return current;
+        }
+        View decor = window.getDecorView();
+        int mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        int current = decor.getSystemUiVisibility();
+        if (desired >= 0 && (current & mask) != desired) decor.setSystemUiVisibility((current & ~mask) | desired);
+        return current & mask;
+    }
+}

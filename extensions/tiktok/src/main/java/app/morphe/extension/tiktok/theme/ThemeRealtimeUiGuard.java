@@ -55,6 +55,8 @@ public final class ThemeRealtimeUiGuard {
             if (activity == null || activity.isFinishing() || activity.getWindow() == null) return;
             View root = activity.getWindow().getDecorView();
             if (root == null) return;
+            String name = activity.getClass().getName();
+            if (name.endsWith(".SplashActivity") || name.endsWith(".DetailActivity")) CommentSurface.watch(root);
 
             synchronized (GUARDS) {
                 Guard existing = GUARDS.get(root);
@@ -528,9 +530,9 @@ public final class ThemeRealtimeUiGuard {
                 Activity owner = activityRef.get();
                 if (owner == null || owner.isFinishing()) return;
                 View decor = owner.getWindow().getDecorView();
-                if (decor.isAttachedToWindow() && themeActive(decor) && !ThemeNativeTargets.hasChat(decor)) {
-                    ThemePanelContrast.apply(decor);
-                }
+                if (!decor.isAttachedToWindow() || !themeActive(decor)) return;
+                if (!ThemeNativeTargets.hasChat(decor)) ThemePanelContrast.apply(decor);
+                ThemePanelContrast.visible(decor);
             } catch (Throwable ignored) { }
         };
         boolean sidebarActive;
@@ -579,27 +581,39 @@ public final class ThemeRealtimeUiGuard {
                     return true;
                 }
 
-                if (!themeActive(root) || ThemeNativeTargets.hasChat(root)) {
+                long now = SystemClock.uptimeMillis();
+                String name = activity.getClass().getName();
+                if (name.endsWith(".SparkActivity")) {
+                    if (now >= nextPanelScan) {
+                        nextPanelScan = now + 280;
+                        SparkPanel.apply(activity);
+                    }
+                    dirty = false;
+                    return true;
+                }
+                if (!themeActive(root)) {
                     clearSidebarCompensation();
                     dirty = false;
                     return true;
                 }
-
-                long now = SystemClock.uptimeMillis();
-                if (dirty && now >= nextPanelScan) {
-                    nextPanelScan = now + 280;
-                    String name = activity.getClass().getName();
-                    if (name.endsWith(".SplashActivity") || name.endsWith(".DetailActivity")) {
-                        ThemePanelContrast.apply(root);
-                        if (name.endsWith(".DetailActivity") && root instanceof ViewGroup) {
+                boolean chat = ThemeNativeTargets.hasChat(root);
+                if (name.endsWith(".SplashActivity") || name.endsWith(".DetailActivity")) {
+                    if (now >= nextPanelScan && (dirty || now >= nextPanelScan + 720)) {
+                        nextPanelScan = now + 280;
+                        if (!chat) ThemePanelContrast.apply(root);
+                        ThemePanelContrast.visible(root);
+                        if (!chat && name.endsWith(".DetailActivity") && root instanceof ViewGroup) {
                             FeedOverlayContrast.refresh((ViewGroup) root);
                         }
+                    } else if (dirty && !pendingPanelScan) {
+                        pendingPanelScan = true;
+                        root.postDelayed(deferredPanels, 300L);
                     }
                 }
-                else if (dirty && !pendingPanelScan && (activity.getClass().getName().endsWith(".SplashActivity")
-                        || activity.getClass().getName().endsWith(".DetailActivity"))) {
-                    pendingPanelScan = true;
-                    root.postDelayed(deferredPanels, 300L);
+                if (chat) {
+                    clearSidebarCompensation();
+                    dirty = false;
+                    return true;
                 }
                 if (dirty || now - lastHintCheckMs >= SCREEN_HINT_REFRESH_MS) {
                     screenKind = dynamicScreenKind(root);
@@ -641,6 +655,7 @@ public final class ThemeRealtimeUiGuard {
                 if (!name.endsWith(".SplashActivity") && !name.endsWith(".DetailActivity")) return;
                 root.post(this::styleDialogs);
                 root.postDelayed(this::styleDialogs, 360L);
+                root.postDelayed(this::styleDialogs, 900L);
             } catch (Throwable ignored) { }
         }
 
@@ -657,7 +672,11 @@ public final class ThemeRealtimeUiGuard {
                             && context != owner; i++) {
                         context = ((android.content.ContextWrapper) context).getBaseContext();
                     }
-                    if (context == owner) ThemePanelContrast.recognizeDialog(window);
+                    if (context == owner || (root.getApplicationWindowToken() != null
+                            && root.getApplicationWindowToken().equals(window.getApplicationWindowToken()))) {
+                        CommentSurface.watch(window);
+                        if (!ThemePanelContrast.searchSheet(root, window)) ThemePanelContrast.recognizeDialog(window);
+                    }
                 }
             } catch (Throwable ignored) { }
         }

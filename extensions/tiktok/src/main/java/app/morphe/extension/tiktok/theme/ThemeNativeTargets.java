@@ -40,6 +40,7 @@ public final class ThemeNativeTargets {
     /** Native pager entry after computeScroll, before any child is drawn in this frame. */
     public static void beforePagerDraw(ViewGroup pager) {
         if (pager == null) return;
+        CommentSurface.watch(pager.getRootView());
         try { FeedOverlayContrast.beforeDraw(pager); } catch (Throwable ignored) { }
         try {
             for (Map.Entry<View, Target> entry : TARGETS.entrySet()) {

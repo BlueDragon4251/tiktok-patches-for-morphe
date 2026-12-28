@@ -19,7 +19,8 @@ import java.util.WeakHashMap;
 
 /** Keep the caption, author and action counts legible over a moving video. */
 final class FeedOverlayContrast {
-    private static final int SHADOW = 0xD9000000;
+    private static final int SHADOW = 0xFA000000;
+    private static final Map<View, Shade> SHADES = new WeakHashMap<>();
     private static final Map<TextView, Style> STYLES = new WeakHashMap<>();
     private static final Map<View, LayoutStyle> LAYOUTS = new WeakHashMap<>();
 
@@ -32,6 +33,11 @@ final class FeedOverlayContrast {
     // DetailActivity uses the same feed cells for offline videos but has no home pager.
     static void refresh(ViewGroup pager) {
         if ("default".equals(ThemeStateStore.currentPreset(pager.getContext()))) {
+            for (Map.Entry<View, Shade> entry : SHADES.entrySet()) {
+                View target = entry.getKey();
+                if (target != null) entry.getValue().restore(target);
+            }
+            SHADES.clear();
             if (!STYLES.isEmpty()) {
                 for (Map.Entry<TextView, Style> entry : STYLES.entrySet()) {
                     TextView text = entry.getKey();
@@ -79,6 +85,9 @@ final class FeedOverlayContrast {
             return TABS; // wvg, feed tabs; exclude other title bars and their controls
         } else if (parentRole == VIDEO) {
             switch (id) {
+                case 0x7f0a9133: // tv_post_time is also a sibling of the author row
+                case 0x7f0a1a04: // h9m holds the anonymous translation action
+                case 0x7f0a2b73: // ki9, disclosure
                 case 0x7f0a9878: // video_caption_layout, auto captions
                 case 0x7f0a2baa: // feed_multi_tag_layout, including content disclosures
                 case 0x7f0a8903: // translation_status_view, also used in comments
@@ -123,15 +132,18 @@ final class FeedOverlayContrast {
             // The generic wxg id also appears on sheets and the root of DetailActivity.
             int role = id == 0x7f0a6dd0 && !"InteractLinearLayout".equals(view.getClass().getSimpleName())
                     ? 0 : role(parentRole, id);
+            if (role == TABS && id == 0x7f0a6d86) Shade.apply(view, 1);
+            if (role == LABEL && (id == 0x7f0a2b73 || id == 0x7f0a1a04 || id == 0x7f0a9133)) Shade.apply(view, 0);
+            if (id == 0x7f0a3252 && view.getParent() instanceof View && ((View) view.getParent()).getId() == 0x7f0a9a4f
+                    && view.getHeight() > 0 && view.getHeight() < group.getHeight() / 2) Shade.apply(view, 2);
             if (view instanceof ViewGroup) {
                 if (id != 0x7f0a2d2e && !ThemeNativeTargets.isOwned(view)) {
                     apply((ViewGroup) view, role, depth + 1);
                 }
             } else if (view instanceof TextView && (role == LABEL ||
-                    // The title TextViews in wvg have no resource IDs. Skip badge
-                    // backgrounds and the named notification and icon slots.
+                    // TUX assigns android.R.id.text1 to all four titles on 48.4.2.
                     (role == TABS && (view.getBackground() == null || "TuxTextView".equals(view.getClass().getSimpleName())) &&
-                            (id == View.NO_ID || (id >>> 24) == 0)))) {
+                            (id == android.R.id.text1 || id == View.NO_ID || (id >>> 24) == 0)))) {
                 TextView text = (TextView) view;
                 Style style = STYLES.get(text);
                 if (style == null) {
@@ -142,6 +154,50 @@ final class FeedOverlayContrast {
             } else if (role == LABEL && "X.08dT".equals(view.getClass().getName())) {
                 LayoutStyle.apply(view);
             }
+        }
+    }
+
+    // Never paint title_bar_container itself. It is the size of the whole player.
+    private static final class Shade implements View.OnAttachStateChangeListener {
+        android.graphics.drawable.Drawable nativeValue, applied;
+
+        static void apply(View view, int type) {
+            Shade s = SHADES.get(view);
+            if (s == null) {
+                s = new Shade();
+                SHADES.put(view, s);
+                view.addOnAttachStateChangeListener(s);
+            } else if (view.getBackground() == s.applied) return;
+            s.nativeValue = view.getBackground();
+            android.graphics.drawable.GradientDrawable fill;
+            if (type == 2) {
+                fill = new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{0x00000000, 0x70000000, 0xB5000000});
+            } else if (type == 1) {
+                fill = new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{0xb5000000, 0x9a000000, 0x85000000, 0x08000000});
+            } else {
+                fill = new android.graphics.drawable.GradientDrawable();
+                fill.setColor(0x9c000000);
+                fill.setCornerRadius(4 * view.getResources().getDisplayMetrics().density);
+            }
+            int l = view.getPaddingLeft(), t = view.getPaddingTop(), r = view.getPaddingRight(), b = view.getPaddingBottom();
+            view.setBackground(s.applied = fill);
+            if (l != view.getPaddingLeft() || t != view.getPaddingTop() || r != view.getPaddingRight()
+                    || b != view.getPaddingBottom()) view.setPadding(l, t, r, b);
+        }
+
+        void restore(View view) {
+            view.removeOnAttachStateChangeListener(this);
+            if (view.getBackground() == applied) view.setBackground(nativeValue);
+        }
+
+        @Override public void onViewAttachedToWindow(View view) { }
+        @Override public void onViewDetachedFromWindow(View view) {
+            SHADES.remove(view);
+            restore(view);
         }
     }
 
