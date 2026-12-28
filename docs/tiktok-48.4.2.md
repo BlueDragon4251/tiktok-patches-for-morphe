@@ -9,9 +9,15 @@ Run the [candidate workflow](../.github/workflows/tiktok_48_4_2.yml) on this bra
 - The combined profile enables all 37 BlueIT patches, including all three opt-ins. It also enables **Change installer source** with the value `com.android.vending` and **Disable Play Store updates** from Morphe 2.8.0. The workflow checks Morphe Desktop 2.9.0 results for failed or missing patches.
 - The separate 38-patch profile enables the 37 BlueIT patches and **Disable Play Store updates** from Morphe 2.9.0-dev.3 on a clean API 37 emulator. Desktop 2.10.0-dev.1 uses Patcher 2.10.0-dev.2. Manager 2.14.0-dev.2 uses Patcher 2.10.0-dev.3. Only a physical-device run can establish the outcome on One UI.
 - Each of the 39 top-level selections is also applied to a fresh copy of the 48.4.2 APK with its required dependencies. These isolated checks verify the patcher's result and the output archive. The device test runs the combined build.
-- The DEX check examines calls from the assembled application into the TikTok extension. Each referenced method must exist, be public and match the invocation kind and argument register count.
+- The DEX check compares the original and patched APK per caller and validates new calls to native TikTok methods, including obfuscated targets. It also examines calls from the assembled application into the TikTok extension. Each referenced method must exist, be public and match the invocation kind and argument register count.
 - For the device test, the runner installs the combined ARM64 APK on a clean Android 15 Google APIs emulator with hardware acceleration. It uses a temporary test certificate for both the app and its instrumentation. The test checks a cold launch, foreground UI, process stability and crash/ANR events. The internal test opens the BlueIT activity directly. The original TikTok settings shortcut still needs a manual check.
 - No login, public post, message or purchase is involved. Only the patch bundle, generated patch list and test reports are retained as artifacts. The TikTok binary, test key and virtual device are disposable.
+
+## First-frame crash regression
+
+The original 48.4.2 port called a missing `PlayerController.setSpeed(F)V` on the first frame. The speed patch now reads the single virtual float setter invoked by `BaseListFragmentPanel.onFeedSpeedSelectedEvent`. It captures the actual argument at that call and reuses the same target on the next first frame. The [APK comparison](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52294092953) found `setSpeed(F)V` on 46.7.3 and `LIZ(F)V` on 48.4.2. The patch stops if this call is missing or ambiguous. The logger also avoids accessing incomplete debug settings during secondary-process preferences initialization.
+
+To verify on a physical device, start a video, wait for the first frame, select a non-default speed and change clips twice. Confirm the speed and check for fresh app crash entries. A successful cold start without video playback does not cover this path.
 
 ## What changed
 
