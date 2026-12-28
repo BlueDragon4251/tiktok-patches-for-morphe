@@ -120,6 +120,100 @@ public class ThemeRuntimeRegressionTest {
     }
 
     @Test
+    public void commentDialogMatchesOnlyTheDirectOuterColumnAndRestoresItsControlLayers() throws Exception {
+        FrameLayout sheet = new FrameLayout(activity);
+        FrameLayout column = new FrameLayout(activity);
+        FrameLayout content = new FrameLayout(activity);
+        FrameLayout nested = new FrameLayout(activity);
+        FrameLayout nestedColumn = new FrameLayout(activity);
+        sheet.setId(0x7f0a2d2e);
+        nested.setId(0x7f0a2d2e);
+        column.setId(0x7f0a4a85);
+        nestedColumn.setId(0x7f0a4a85);
+        content.setId(0x7f0a18b1);
+        profile.addView(sheet);
+        sheet.addView(column);
+        column.addView(content);
+        content.addView(nested);
+        nested.addView(nestedColumn);
+        FrameLayout controls = new FrameLayout(activity);
+        controls.setId(0x7f0a1823);
+        sheet.addView(controls);
+        assertEquals(true, invoke(ThemePanelContrast.class, "commentSheet", new Class<?>[]{ViewGroup.class}, sheet));
+        assertEquals(false, invoke(ThemePanelContrast.class, "commentSheet", new Class<?>[]{ViewGroup.class}, nested));
+        sheet.setAlpha(0f);
+        assertEquals(false, invoke(ThemePanelContrast.class, "commentSheet", new Class<?>[]{ViewGroup.class}, sheet));
+        sheet.setAlpha(1f);
+        column.setBackgroundColor(Color.WHITE);
+        ThemePanelContrast.recognizeDialog(profile);
+        assertNull(controls.getBackground());
+        assertTrue(ThemePanelContrast.ownsPlane(column));
+        ThemePanelContrast.restore(profile);
+        assertEquals(Color.WHITE, ((ColorDrawable) column.getBackground()).getColor());
+        assertNull(column.getBackgroundTintList());
+    }
+
+    @Test
+    public void preferenceEndsOnlyTintWideStripsInsideKnownRows() throws Exception {
+        FrameLayout list = new FrameLayout(activity);
+        FrameLayout row = new FrameLayout(activity);
+        FrameLayout wrapper = new FrameLayout(activity);
+        View cell = new View(activity);
+        View strip = new View(activity);
+        View narrow = new View(activity);
+        list.setId(0x7f0a45d0);
+        row.setId(0x7f0a1495);
+        cell.setId(0x7f0a1498);
+        profile.addView(list);
+        list.addView(row);
+        row.addView(wrapper);
+        row.addView(strip);
+        row.addView(narrow);
+        wrapper.addView(cell);
+        strip.setBackgroundColor(Color.WHITE);
+        narrow.setBackgroundColor(Color.WHITE);
+        list.layout(0, 0, 400, 180);
+        row.layout(0, 0, 400, 150);
+        wrapper.layout(8, 6, 392, 150);
+        cell.layout(0, 0, 384, 144);
+        strip.layout(8, 0, 392, 6);
+        narrow.layout(8, 0, 18, 6);
+        java.lang.reflect.Constructor<ThemePanelContrast> ctor =
+                ThemePanelContrast.class.getDeclaredConstructor(Context.class);
+        ctor.setAccessible(true);
+        Method applyEnds = ThemePanelContrast.class.getDeclaredMethod("preferenceEnds", ViewGroup.class);
+        applyEnds.setAccessible(true);
+        applyEnds.invoke(ctor.newInstance(activity), row);
+        assertEquals(ThemeEngine.surfaceColor(activity), strip.getBackgroundTintList().getDefaultColor());
+        assertNull(narrow.getBackgroundTintList());
+        ThemePanelContrast.restore(profile);
+        assertNull(strip.getBackgroundTintList());
+    }
+
+    @Test
+    public void nativeBarCannotBecomeARoundedInboxRow() throws Exception {
+        FrameLayout bar = new FrameLayout(activity);
+        bar.setId(ThemeNavigation.BOTTOM);
+        profile.addView(bar);
+        bar.layout(0, 620, 400, 678);
+        for (int i = 0; i < 4; i++) {
+            android.widget.TextView tab = new android.widget.TextView(activity);
+            tab.setText("Tab " + i);
+            bar.addView(tab);
+            tab.layout(i * 100, 0, i * 100 + 80, 52);
+        }
+        ThemeNativeTargets.navigation(bar);
+        Drawable nativeBar = bar.getBackground();
+        Class<?> info = Class.forName(ThemeDynamicListGuardV3.class.getName() + "$ScreenInfo");
+        java.lang.reflect.Constructor<?> ctor = info.getDeclaredConstructor(int.class, int.class);
+        ctor.setAccessible(true);
+        invoke(ThemeDynamicListGuardV3.class, "style", new Class<?>[]{View.class, info},
+                host, ctor.newInstance(1, 80));
+        assertSame(nativeBar, bar.getBackground());
+        assertFalse(bar.getClipToOutline());
+    }
+
+    @Test
     public void notificationInsetsCoverAnonymousWrapperAndRestoreNativeBackground() {
         FrameLayout column = new FrameLayout(activity);
         FrameLayout wrapper = new FrameLayout(activity);

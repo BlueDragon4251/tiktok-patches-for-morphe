@@ -36,4 +36,26 @@ The update preserved the account and theme. The same 37 BlueIT patches and Morph
 - Regressions: the search heading and content preference row labels became light over a white backing. Verify the background and foreground together after initial load and a second navigation.
 - Extra baseline findings: the BlueIT single-choice dialogs for Startup feed and Download quality used a white platform window. The filename editor and theme picker had the correct palette. The profile avatar prompt was white.
 
-The follow-up code for these findings still requires a separate device comparison. A passing build alone does not establish color or coverage on the phone.
+## Physical comparison with 1.2.3-dev.484241
+
+The device was updated in place using the same 38 selections. Morphe reported 20 warnings including a patcher compatibility warning. TikTok was still on Light and the BlueIT palette remained active. ADB recorded one stable process after launch and zero new TikTok crash lines over the first 100 seconds. This is a short observation, not a long-term stability result.
+
+| Screen | Confirmed on the Galaxy A56 | Still visible on this build |
+| --- | --- | --- |
+| For You | White author, date, descriptions, hashtags, action counts and bottom labels on light and dark scenes. | The translation action and a LIVE preview badge stayed dark. The upper tabs were partly black on first launch, then white after returning from another tab. |
+| Profile and drawer | Dark full-width header, readable counts and menu items, visible grid controls and four bottom icons. | A small drop-down indicator near the account name is dark. |
+| Inbox overview | Dark status area and header with readable text and icons. | The four corners behind the rounded bottom bar are white. Pale text on cyan prompts lacks contrast. No messages were opened. |
+| Community | Status icons and lower navigation are readable. | White gutters between tiles. Near-black captions, author names and upper tabs on dark surfaces. |
+| Comments | Body text remained readable in two regular videos. | White sheet including the composer and system navigation. Almost invisible names, close button and input hint. |
+| Share | Dark panel with readable title, names and action labels. | Search and close icons are too dark. No recipient was chosen. |
+| Search | The suggestions header stayed dark with a readable title, with and without the keyboard and after dismissing the menu. | The hint and LIVE recommendations were dark on dark. The feedback menu stayed white. No query or report was sent. |
+| Content preferences | All eight rows are readable on dark surfaces, including after returning from the keyword screen. | The separate keyword filter page remained light. |
+| Notifications and in-app notifications | Both the top and bottom white strips disappeared on both pages. | No white edges observed on re-entry. |
+| Playback, Data Saver, Display | The main cards and labels now follow the theme. Both native appearance previews are intact. | Narrow white rounded caps above and below Playback and Data Saver, and below Display. |
+| BlueIT Startup feed and Download quality | Both dialogs are dark with readable choices. | A left radio and a second right checkbox show the same selection. |
+
+[Build and Android emulator checks](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52303862518) passed all ten jobs. The 39 isolated applications cover 37 BlueIT patches and two Morphe extras. The manager profile used 38 patches and the other combination used 39. Each emulator passed 38 automated function checks and 27 flag checks. These checks do not verify every feature visually.
+
+## Scope of the follow-up
+
+The next source revision isolates the bottom bar from inbox rows, targets preference wrappers and comment panels, and adjusts label and single-choice handling. The device table describes 484241 only. Repeat affected rows on a future build before marking them fixed. The baseline-only entries above, including the activity center and offline player, still require another comparison. Default restoration was covered by automated checks only.

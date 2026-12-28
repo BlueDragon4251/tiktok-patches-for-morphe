@@ -64,6 +64,11 @@ final class ThemePanelContrast {
                     || view instanceof EditText) continue;
             if (view instanceof ViewGroup) {
                 ViewGroup group = (ViewGroup) view;
+                // A separate comments window has no fixed heading. Only style its sheet.
+                if (commentSheet(group)) {
+                    run(group, Area.COMMENTS);
+                    return;
+                }
                 for (int j = 0; j < group.getChildCount() && queue.size() < 100; j++) {
                     queue.addLast(group.getChildAt(j));
                 }
@@ -144,12 +149,28 @@ final class ThemePanelContrast {
         return false;
     }
 
+    // Both the sheet and its nested list are ku8 -> qb_. Only the outer pair
+    // directly owns h0g. Do not search through unrelated pages or read user text.
+    private static boolean commentSheet(ViewGroup sheet) {
+        if (sheet.getId() != 0x7f0a2d2e || !sheet.isShown() || sheet.getAlpha() == 0f) return false;
+        for (int i = 0; i < sheet.getChildCount(); i++) {
+            View child = sheet.getChildAt(i);
+            if (child.getId() != 0x7f0a4a85 || !(child instanceof ViewGroup)
+                    || child.getVisibility() != View.VISIBLE) continue;
+            ViewGroup column = (ViewGroup) child;
+            for (int j = 0; j < column.getChildCount(); j++) {
+                if (column.getChildAt(j).getId() == 0x7f0a18b1) return true;
+            }
+        }
+        return false;
+    }
+
     // Require a visible feed header and two staggered columns with actual text below thumbnails.
     // Avoid three-column profile grids, linear chat lists and the vertical player.
     private static boolean communityGrid(ViewGroup grid) {
         int width = grid.getWidth();
-        if (width <= 0 || grid.getChildCount() < 3 || width < grid.getRootView().getWidth() * .9f
-                || grid.getHeight() < width || !grid.isShown()) return false;
+        if (width <= 0 || grid.getChildCount() < 3 || grid.getHeight() < width
+                || width < grid.getRootView().getWidth() * .9f || !grid.isShown()) return false;
         int left = 0, right = 0, cards = 0;
         for (int i = 0; i < Math.min(10, grid.getChildCount()); i++) {
             View item = grid.getChildAt(i);
@@ -158,21 +179,67 @@ final class ThemePanelContrast {
                     || item.getHeight() < width * .36f) continue;
             if (item.getLeft() < width / 8) left++;
             else if (Math.abs(item.getLeft() - width / 2) < width / 10) right++;
-            if (cardText((ViewGroup) item, 0)) cards++;
+            if (cards < 2 && cardText((ViewGroup) item, 0)) cards++;
         }
         if (left == 0 || right == 0 || cards < 2) return false;
         View header = grid.getRootView().findViewById(0x7f0a8624);
-        return header != null && header.isShown() && header.findViewById(0x7f0a6d86) != null;
+        View tabs = header == null ? null : header.findViewById(0x7f0a6d86);
+        return tabs != null && tabs.isShown();
     }
 
     private static boolean cardText(ViewGroup group, int depth) {
-        if (depth > 4) return false;
+        if (depth > 5) return false;
         for (int i = 0; i < Math.min(group.getChildCount(), 10); i++) {
             View child = group.getChildAt(i);
             if (child instanceof TextView && child.getVisibility() == View.VISIBLE) return true;
             if (child instanceof ViewGroup && cardText((ViewGroup) child, depth + 1)) return true;
         }
         return false;
+    }
+
+    // Each g91 row in pfo holds a padded wrapper around g94. The rounded caps are
+    // separate from the text background. Match these three levels, including ID-less
+    // strips, without changing the icon, toggle, preview pictures or other cells.
+    private void preferenceEnds(ViewGroup row) {
+        if (row.getId() != 0x7f0a1495 || !(row.getParent() instanceof ViewGroup)
+                || ((View) row.getParent()).getId() != 0x7f0a45d0 || row.getWidth() == 0) return;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View wrapper = row.getChildAt(i);
+            if (!(wrapper instanceof ViewGroup)) continue;
+            View cell = wrapper.findViewById(0x7f0a1498);
+            if (cell == null || cell.getParent() != wrapper || cell.getHeight() == 0
+                    || cell.getWidth() < row.getWidth() * .8f) continue;
+            int extra = row.getHeight() - cell.getHeight();
+            if (extra <= 0 || extra > 20 * row.getResources().getDisplayMetrics().density) continue;
+            tintBacking(row);
+            tintBacking(wrapper);
+            tintStrips(row, cell.getWidth(), extra);
+            tintStrips((ViewGroup) wrapper, cell.getWidth(), extra);
+            return;
+        }
+    }
+
+    private void tintStrips(ViewGroup parent, int width, int extra) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View strip = parent.getChildAt(i);
+            if (strip.getId() != View.NO_ID || strip.getWidth() < width * .9f
+                    || strip.getHeight() <= 0 || strip.getHeight() > extra
+                    || strip instanceof TextView || strip instanceof ImageView
+                    || strip.isClickable() || strip instanceof ViewGroup) continue;
+            tintBacking(strip);
+        }
+    }
+
+    private void tintBacking(View view) {
+        if (view.getBackground() == null) return;
+        ColorStateList current = view.getBackgroundTintList();
+        Saved state = CHANGES.get(view);
+        boolean ours = state != null && state.fill != null && state.fill == current;
+        if (ours && current.getDefaultColor() == surface) return;
+        if (current != null && !ours && !neutral(current.getDefaultColor())) return;
+        if (state == null) state = save(view);
+        if (!ours) state.nativeFill = current;
+        view.setBackgroundTintList(state.fill = ColorStateList.valueOf(surface));
     }
 
     private void visit(View view, Area area, int depth) {
@@ -183,10 +250,11 @@ final class ThemePanelContrast {
         if (view instanceof EditText) {
             if ((area == Area.SEARCH && id.equals("k4b")) || (area == Area.COMMENTS && id.equals("gxs"))) {
                 EditText search = (EditText) view;
-                label(search, id);
+                label(search, id, true);
                 ColorStateList hint = search.getHintTextColors();
                 Saved state = CHANGES.get(view);
-                if (hint != null && unreadable(search.getCurrentHintTextColor())) {
+                if (hint != null && (state == null || state.hint != hint
+                        || hint.getDefaultColor() != secondary)) {
                     if (state == null) state = save(view);
                     if (hint != state.hint) state.nativeHint = hint;
                     search.setHintTextColor(state.hint = ColorStateList.valueOf(secondary));
@@ -206,12 +274,12 @@ final class ThemePanelContrast {
 
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
+            if (area == Area.PREFS && id.equals("g91")) preferenceEnds(group);
             // Both the native preferences list and profile drawer use the same TUX text cell.
-            if (area == Area.SCAN && ("RecyclerView".equals(cls) || "03KO".equals(cls))
-                    && communityGrid(group)) {
+            if (area == Area.SCAN && communityGrid(group)) {
                 area = Area.GRID;
                 plane(group);
-            } else if (id.equals("ku8") && child(group, "qb_") && group.findViewById(0x7f0a18b1) != null) {
+            } else if (commentSheet(group)) {
                 area = Area.COMMENTS;
             } else if (id.equals("pfo") && (child(group, "g91") || child(group, "theme_cell_container"))) {
                 area = Area.PREFS;
@@ -252,9 +320,11 @@ final class ThemePanelContrast {
                     || id.equals("na8") || id.equals("na6")))
                     || (area == Area.SEARCH && id.equals("lxs"))
                     || (area == Area.CELL && id.equals("g94"))
-                    || (area == Area.COMMENTS && (id.equals("qb_") || id.equals("h0e")
-                            || id.equals("w6a") || id.equals("hdk") || id.equals("kah")
-                            || id.equals("gxq") || id.equals("n8l") || id.equals("gwm")))
+                    || (area == Area.COMMENTS && (view.getId() == 0x7f0a4a85 || id.equals("h0e")
+                            || id.equals("h0d") || id.equals("yl5") || id.equals("h0g")
+                            || id.equals("ku9") || id.equals("w6a") || id.equals("hdk")
+                            || id.equals("kah") || id.equals("niv") || id.equals("gxr")
+                            || id.equals("nf5") || id.equals("gxq")))
                     || (area == Area.PREFS && (id.equals("text_container") || id.equals("theme_cell_container")))) {
                 plane(view);
             }
@@ -264,10 +334,16 @@ final class ThemePanelContrast {
                 if (parent.getWidth() > view.getRootView().getWidth() * .7f) plane(parent);
             }
             if (view instanceof TextView) {
-                label((TextView) view, id);
+                boolean commentLabel = area == Area.COMMENTS && (id.equals("yl4")
+                        || (id.equals("title") && view.getParent() instanceof View
+                        && ((View) view.getParent()).getId() == 0x7f0a1abb)); // hdk -> author
+                label((TextView) view, id, commentLabel);
             } else if (view instanceof ImageView && cls.equals("TuxIconView") && isControl(area, id)) {
-                icon((ImageView) view);
-            } else if (view instanceof ViewGroup) {
+                icon((ImageView) view, area == Area.SHARE || (area == Area.COMMENTS && (id.equals("e9k") || id.equals("n7u"))));
+            } else if (view instanceof ViewGroup && !(area == Area.COMMENTS
+                    && (view.getId() == 0x7f0a39f4 || view.getId() == 0x7f0a1823))) {
+                // n8l and gwm are transparent siblings over the header, including the close icon.
+                // An opaque background on either hides the heading underneath.
                 fill(view, area == Area.CELL || area == Area.PREFS || area == Area.COMMENTS
                         || area == Area.DIALOG || area == Area.SHARE || (area == Area.SEARCH && id.equals("lxs")));
             }
@@ -304,11 +380,11 @@ final class ThemePanelContrast {
                 * Color.alpha(nativeColor) < 105 * 255;
     }
 
-    private void label(TextView view, String id) {
+    private void label(TextView view, String id, boolean force) {
         Saved saved = CHANGES.get(view);
         ColorStateList colors = view.getTextColors();
         boolean ours = saved != null && saved.label == colors;
-        if (!ours && !unreadable(view.getCurrentTextColor())) return;
+        if (!force && !ours && !unreadable(view.getCurrentTextColor())) return;
         boolean detail = id.equals("subtitle_tv") || id.equals("osy") || id.equals("va8")
                 || id.equals("ou_") || id.equals("pg1") || id.equals("na_") || id.equals("lxz")
                 || id.equals("ly3") || id.equals("l6d") || id.equals("t0y");
@@ -321,11 +397,11 @@ final class ThemePanelContrast {
         view.setTextColor(saved.label);
     }
 
-    private void icon(ImageView view) {
+    private void icon(ImageView view, boolean force) {
         ColorStateList tint = view.getImageTintList();
         Saved saved = CHANGES.get(view);
         boolean ours = saved != null && saved.icon != null && saved.icon == tint;
-        if (!ours && tint != null && !unreadable(tint.getDefaultColor())) return;
+        if (!force && !ours && tint != null && !unreadable(tint.getDefaultColor())) return;
         if (saved == null) saved = save(view);
         if (saved.filter == null || saved.filterColor != text) {
             saved.filter = new android.graphics.PorterDuffColorFilter(text, android.graphics.PorterDuff.Mode.SRC_IN);

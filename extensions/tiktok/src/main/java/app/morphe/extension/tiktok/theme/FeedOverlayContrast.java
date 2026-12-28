@@ -93,6 +93,7 @@ final class FeedOverlayContrast {
                 case 0x7f0a9133: // tv_post_time
                 case 0x7f0a8e13: // tv_desc
                 case 0x7f0a8e19: // tv_desc_txt_only
+                case 0x7f0a0dca: // ez1, inline caption actions including anonymous translation labels
                 case 0x7f0a9351: // tv_toggle
                 case 0x7f0a88f0: // translate_button_container
                 case 0x7f0a88ef: // translate_button
@@ -129,7 +130,7 @@ final class FeedOverlayContrast {
             } else if (view instanceof TextView && (role == LABEL ||
                     // The title TextViews in wvg have no resource IDs. Skip badge
                     // backgrounds and the named notification and icon slots.
-                    (role == TABS && view.getBackground() == null &&
+                    (role == TABS && (view.getBackground() == null || "TuxTextView".equals(view.getClass().getSimpleName())) &&
                             (id == View.NO_ID || (id >>> 24) == 0)))) {
                 TextView text = (TextView) view;
                 Style style = STYLES.get(text);
