@@ -9,7 +9,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: port-4842-profiles-${{ github.ref }}
+  group: port-4842-api37-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -80,7 +80,7 @@ jobs:
             code: '2024804020'
             sha256: '18eaa8e778651cf22175d6856762ec4fbf901cdd8fdf728368824a8b891e6c83'
             profile: manager-dev
-            api: '37'
+            api: '37.0'
           - version: '46.7.3'
             profile: stable
             api: '35'

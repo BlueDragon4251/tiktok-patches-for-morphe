@@ -41,6 +41,7 @@ trap 'exit 130' INT TERM
 export ANDROID_AVD_HOME="$tmp/avd" ANDROID_EMULATOR_HOME="$tmp"
 mkdir -p "$ANDROID_AVD_HOME"
 image="system-images;android-${API_LEVEL:-35};${IMAGE_TAG:-google_apis};x86_64"
+echo "AVD_IMAGE=$image"
 name="blueit_$$"
 sdkmanager --sdk_root="$sdk" 'emulator' 'platform-tools' "$image" </dev/null >/dev/null
 printf 'no\n' | avdmanager create avd -n "$name" -k "$image" -d pixel_2 >/dev/null
@@ -64,6 +65,10 @@ until [[ $(device shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 
 done
 device emu avd name | tr -d '\r' | grep -Fx "$name" >/dev/null || fail 'Unexpected AVD identity'
 abis=$(device shell getprop ro.product.cpu.abilist | tr -d '\r')
+api=$(device shell getprop ro.build.version.sdk | tr -d '\r')
+expected_api=${API_LEVEL:-35}
+[[ $api == "${expected_api%%.*}" ]] || fail "Expected API $expected_api, got $api"
+echo "API=$api"
 echo "ABIs=$abis"
 abi=${APK_ABI:-arm64-v8a}
 [[ ,$abis, == *,"$abi",* ]] || fail "No $abi translation"
