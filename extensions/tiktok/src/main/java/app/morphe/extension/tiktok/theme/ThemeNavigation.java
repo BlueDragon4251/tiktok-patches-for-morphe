@@ -3,6 +3,7 @@ package app.morphe.extension.tiktok.theme;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.ColorFilter;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.Animatable;
@@ -42,7 +43,9 @@ final class ThemeNavigation {
     int background, surface, divider;
     private ColorStateList primary, secondary;
     private ColorFilter primaryIcon, secondaryIcon;
+    private Paint primaryLayer, secondaryLayer;
     private final Map<View, Ink> overrides = new WeakHashMap<>();
+    private final Map<ImageView, Boolean> glyphs = new WeakHashMap<>();
     private final Map<TextView, Boolean> titles = new WeakHashMap<>();
 
     // Resolving a palette and creating filters for every child on every draw would be expensive.
@@ -66,6 +69,8 @@ final class ThemeNavigation {
         secondary = ColorStateList.valueOf(muted);
         primaryIcon = new PorterDuffColorFilter(text, PorterDuff.Mode.SRC_IN);
         secondaryIcon = new PorterDuffColorFilter(muted, PorterDuff.Mode.SRC_IN);
+        primaryLayer = null;
+        secondaryLayer = null;
         configuration = mode;
         options = key;
         preset = current;
@@ -94,6 +99,19 @@ final class ThemeNavigation {
         }
         titles.put(label, title);
         return title;
+    }
+
+    private boolean tabGlyph(View item, ImageView image) {
+        Boolean known = glyphs.get(image);
+        if (known != null) return known;
+        boolean icon = false;
+        try {
+            Method getter = item.getClass().getMethod("getTabIcon");
+            getter.setAccessible(true);
+            icon = getter.invoke(item) == image;
+        } catch (ReflectiveOperationException | RuntimeException ignored) { }
+        glyphs.put(image, icon);
+        return icon;
     }
 
     void header(View content) {
@@ -126,18 +144,50 @@ final class ThemeNavigation {
             ink.appliedText = label.getTextColors();
         } else if (view instanceof ImageView) {
             ImageView image = (ImageView) view;
-            if ("SmartImageView".equals(image.getClass().getSimpleName())) return;
-            if (image.getDrawable() == null || image.getDrawable() instanceof BitmapDrawable
-                    || image.getDrawable() instanceof Animatable) return;
-            if (image.getId() != View.NO_ID && !"TuxIconView".equals(image.getClass().getSimpleName())) return;
+            String type = image.getClass().getSimpleName();
+            if ("SmartImageView".equals(type)) return;
+            // Only 48.4.2's four native tabs may use raster or animated glyphs. Never tint
+            // an avatar, the create button, a status badge or a bitmap in a header.
+            boolean exact = tab != null && tabGlyph(tab, image);
+            boolean nativeIcon = exact || tab != null && "X.06Mo".equals(tab.getClass().getName())
+                    && (image.getClass() == ImageView.class || "AppCompatImageView".equals(type)
+                    || "TuxIconView".equals(type));
+            if (image.getDrawable() == null) return;
+            if (!nativeIcon && (image.getDrawable() instanceof BitmapDrawable
+                    || image.getDrawable() instanceof Animatable)) return;
+            // Generated view IDs use only the low 24 bits. Resource-backed badges stay native.
+            if (!exact && image.getId() != View.NO_ID && !"TuxIconView".equals(type)
+                    && !(nativeIcon && (image.getId() >>> 24) == 0)) return;
             ColorFilter desired = selected ? primaryIcon : secondaryIcon;
             ColorFilter current = image.getColorFilter();
-            if (current == desired) return;
             Ink ink = state(view);
+            if (nativeIcon && image.isHardwareAccelerated() && image.getBackground() == null) {
+                // TikTok can repaint the drawable after assigning a filter. Tint only the
+                // glyph's alpha mask at composition time, preserving any pre-existing layer.
+                int layer = image.getLayerType();
+                if (layer == View.LAYER_TYPE_NONE || (layer == View.LAYER_TYPE_HARDWARE && ink.layer != null)) {
+                    Paint paint = layerPaint(selected);
+                    if (layer == View.LAYER_TYPE_NONE) image.setLayerType(View.LAYER_TYPE_HARDWARE, paint);
+                    else if (ink.layer != paint) image.setLayerPaint(paint);
+                    ink.layer = paint;
+                }
+            }
+            if (current == desired) return;
             if (current != ink.appliedIcon) ink.icon = current;
             image.setColorFilter(desired);
             ink.appliedIcon = image.getColorFilter();
         }
+    }
+
+    private Paint layerPaint(boolean selected) {
+        Paint paint = selected ? primaryLayer : secondaryLayer;
+        if (paint == null) {
+            paint = new Paint();
+            paint.setColorFilter(selected ? primaryIcon : secondaryIcon);
+            if (selected) primaryLayer = paint;
+            else secondaryLayer = paint;
+        }
+        return paint;
     }
 
     private Ink state(View view) {
@@ -156,8 +206,13 @@ final class ThemeNavigation {
             Ink ink = entry.getValue();
             if (view instanceof TextView && ((TextView) view).getTextColors() == ink.appliedText) {
                 ((TextView) view).setTextColor(ink.text);
-            } else if (view instanceof ImageView && ((ImageView) view).getColorFilter() == ink.appliedIcon) {
-                ((ImageView) view).setColorFilter(ink.icon);
+            } else if (view instanceof ImageView) {
+                if (ink.layer != null && view.getLayerType() == View.LAYER_TYPE_HARDWARE) {
+                    view.setLayerType(View.LAYER_TYPE_NONE, null);
+                }
+                if (((ImageView) view).getColorFilter() == ink.appliedIcon) {
+                    ((ImageView) view).setColorFilter(ink.icon);
+                }
             }
         }
         overrides.clear();
@@ -166,5 +221,6 @@ final class ThemeNavigation {
     private static final class Ink {
         ColorStateList text, appliedText;
         ColorFilter icon, appliedIcon;
+        Paint layer;
     }
 }

@@ -25,22 +25,31 @@ import java.util.WeakHashMap;
 
 /** Repair neutral stock paints inside known TikTok panels. All entry points run on the UI thread. */
 final class ThemePanelContrast {
-    private enum Area { SCAN, PROFILE, BIO, SIDEBAR, CELL, INBOX, SEARCH, SHARE, COMMENTS, PREFS, DIALOG }
+    private enum Area { SCAN, PROFILE, BIO, SIDEBAR, CELL, INBOX, SEARCH, SHARE, COMMENTS, PREFS, DIALOG, GRID }
     private static final SparseArray<String> NAMES = new SparseArray<>();
     private static final WeakHashMap<View, Saved> CHANGES = new WeakHashMap<>();
     private static final WeakHashMap<View, Long> NEXT = new WeakHashMap<>();
 
     static void apply(View root) { run(root, Area.SCAN); }
 
+    static boolean ownsPlane(View view) {
+        Saved value = CHANGES.get(view);
+        return value != null && value.plane != null && view.getBackground() == value.plane;
+    }
+
     static void settingsInsets(View root) {
         // On edge-to-edge builds, the areas outside hb_ are drawn by the host, not system bars.
         View host = root.findViewById(0x7f0a625f);
         if (host == null || host.findViewById(0x7f0a1a66) == null) return;
         ThemePanelContrast panel = new ThemePanelContrast(root.getContext());
-        panel.fill(host, true);
-        View column = host.findViewById(0x7f0a2f56);
-        if (column != null) panel.fill(column, true);
-        panel.fill(host.findViewById(0x7f0a1a66), true);
+        // Some builds inset the ComposeView itself, others inset an unnamed intermediate
+        // wrapper. Supply the actual backing plane all the way up to the host.
+        View content = host.findViewById(0x7f0a1a66);
+        for (int i = 0; i < 6 && content != null; i++) {
+            panel.plane(content);
+            if (content == host || !(content.getParent() instanceof View)) break;
+            content = (View) content.getParent();
+        }
     }
     static void profile(View root) { run(root, Area.PROFILE); }
     static void sidebar(View root) { run(root, Area.SIDEBAR); }
@@ -67,6 +76,7 @@ final class ThemePanelContrast {
                     return;
                 }
                 if ("Willkommen im MINT-Feed".equals(title) || "Welcome to the STEM feed".equals(title)
+                        || "Dein Avatar, dein Style".equals(title)
                         || "Automatische Anpassung aktivieren".equals(title)
                         || "Abonnieren, um Updates per E-Mail zu erhalten?".equals(title)
                         || "Feedback".equals(title) || "Mit Medien".equals(title) || "With media".equals(title)) {
@@ -134,11 +144,56 @@ final class ThemePanelContrast {
         return false;
     }
 
+    // Require a visible feed header and two staggered columns with actual text below thumbnails.
+    // Avoid three-column profile grids, linear chat lists and the vertical player.
+    private static boolean communityGrid(ViewGroup grid) {
+        int width = grid.getWidth();
+        if (width <= 0 || grid.getChildCount() < 3 || width < grid.getRootView().getWidth() * .9f
+                || grid.getHeight() < width || !grid.isShown()) return false;
+        int left = 0, right = 0, cards = 0;
+        for (int i = 0; i < Math.min(10, grid.getChildCount()); i++) {
+            View item = grid.getChildAt(i);
+            if (!(item instanceof ViewGroup) || item.getVisibility() != View.VISIBLE) continue;
+            if (item.getWidth() < width * .44f || item.getWidth() > width * .51f
+                    || item.getHeight() < width * .36f) continue;
+            if (item.getLeft() < width / 8) left++;
+            else if (Math.abs(item.getLeft() - width / 2) < width / 10) right++;
+            if (cardText((ViewGroup) item, 0)) cards++;
+        }
+        if (left == 0 || right == 0 || cards < 2) return false;
+        View header = grid.getRootView().findViewById(0x7f0a8624);
+        return header != null && header.isShown() && header.findViewById(0x7f0a6d86) != null;
+    }
+
+    private static boolean cardText(ViewGroup group, int depth) {
+        if (depth > 4) return false;
+        for (int i = 0; i < Math.min(group.getChildCount(), 10); i++) {
+            View child = group.getChildAt(i);
+            if (child instanceof TextView && child.getVisibility() == View.VISIBLE) return true;
+            if (child instanceof ViewGroup && cardText((ViewGroup) child, depth + 1)) return true;
+        }
+        return false;
+    }
+
     private void visit(View view, Area area, int depth) {
         if (remaining-- <= 0 || depth > 64 || view.getVisibility() != View.VISIBLE || view.getAlpha() == 0f
-                || view instanceof WebView || view instanceof Button || view instanceof EditText) return;
+                || view instanceof WebView || view instanceof Button) return;
         String id = name(view);
         String cls = view.getClass().getSimpleName();
+        if (view instanceof EditText) {
+            if ((area == Area.SEARCH && id.equals("k4b")) || (area == Area.COMMENTS && id.equals("gxs"))) {
+                EditText search = (EditText) view;
+                label(search, id);
+                ColorStateList hint = search.getHintTextColors();
+                Saved state = CHANGES.get(view);
+                if (hint != null && unreadable(search.getCurrentHintTextColor())) {
+                    if (state == null) state = save(view);
+                    if (hint != state.hint) state.nativeHint = hint;
+                    search.setHintTextColor(state.hint = ColorStateList.valueOf(secondary));
+                }
+            }
+            return;
+        }
         if (cls.equals("TuxNavBar")) {
             ThemeNativeTargets.header(view);
             return;
@@ -147,13 +202,16 @@ final class ThemePanelContrast {
                 || cls.contains("Avatar") || cls.contains("ComposeView") || cls.startsWith("Interact")
                 || cls.equals("VerticalViewPager") || cls.equals("FeedSwipeRefreshLayout")
                 || id.equals("video_seek_bar") || id.equals("x8d") || id.equals("h9s") || id.equals("qn7")
-                || id.startsWith("chat_") || id.startsWith("message_bubble")
-                || (area == Area.SEARCH && id.equals("wvv"))) return;
+                || id.startsWith("chat_") || id.startsWith("message_bubble")) return;
 
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             // Both the native preferences list and profile drawer use the same TUX text cell.
-            if (id.equals("ku8") && child(group, "qb_") && group.findViewById(0x7f0a18b1) != null) {
+            if (area == Area.SCAN && ("RecyclerView".equals(cls) || "03KO".equals(cls))
+                    && communityGrid(group)) {
+                area = Area.GRID;
+                plane(group);
+            } else if (id.equals("ku8") && child(group, "qb_") && group.findViewById(0x7f0a18b1) != null) {
                 area = Area.COMMENTS;
             } else if (id.equals("pfo") && (child(group, "g91") || child(group, "theme_cell_container"))) {
                 area = Area.PREFS;
@@ -188,14 +246,27 @@ final class ThemePanelContrast {
             if (child(parent, "knc") || child(parent, "wiv")) fill(view, true);
         }
         if (area != Area.SCAN && area != Area.PROFILE) {
+            // Exact neutral planes verified on the Galaxy. TUX can paint these white even
+            // with no ColorDrawable, so an optional background tint alone is insufficient.
+            if ((area == Area.INBOX && (id.equals("v_status_bar") || id.equals("ey0")
+                    || id.equals("na8") || id.equals("na6")))
+                    || (area == Area.SEARCH && id.equals("lxs"))
+                    || (area == Area.CELL && id.equals("g94"))
+                    || (area == Area.COMMENTS && (id.equals("qb_") || id.equals("h0e")
+                            || id.equals("w6a") || id.equals("hdk") || id.equals("kah")
+                            || id.equals("gxq") || id.equals("n8l") || id.equals("gwm")))
+                    || (area == Area.PREFS && (id.equals("text_container") || id.equals("theme_cell_container")))) {
+                plane(view);
+            }
             if (area == Area.COMMENTS && id.equals("oyb")) fill(view, true);
+            if (area == Area.DIALOG && view instanceof TextView && view.getParent() instanceof ViewGroup) {
+                View parent = (View) view.getParent();
+                if (parent.getWidth() > view.getRootView().getWidth() * .7f) plane(parent);
+            }
             if (view instanceof TextView) {
                 label((TextView) view, id);
             } else if (view instanceof ImageView && cls.equals("TuxIconView") && isControl(area, id)) {
                 icon((ImageView) view);
-            } else if (area == Area.INBOX && (id.equals("v_status_bar") || id.equals("ey0")
-                    || id.equals("na8") || id.equals("na6"))) {
-                fill(view, true);
             } else if (view instanceof ViewGroup) {
                 fill(view, area == Area.CELL || area == Area.PREFS || area == Area.COMMENTS
                         || area == Area.DIALOG || area == Area.SHARE || (area == Area.SEARCH && id.equals("lxs")));
@@ -254,11 +325,44 @@ final class ThemePanelContrast {
         ColorStateList tint = view.getImageTintList();
         Saved saved = CHANGES.get(view);
         boolean ours = saved != null && saved.icon != null && saved.icon == tint;
-        if (ours && tint.getDefaultColor() == text) return;
         if (!ours && tint != null && !unreadable(tint.getDefaultColor())) return;
         if (saved == null) saved = save(view);
+        if (saved.filter == null || saved.filterColor != text) {
+            saved.filter = new android.graphics.PorterDuffColorFilter(text, android.graphics.PorterDuff.Mode.SRC_IN);
+            saved.filterColor = text;
+        }
+        if (view.getColorFilter() != saved.filter) {
+            if (view.getColorFilter() != saved.appliedFilter) saved.nativeFilter = view.getColorFilter();
+            view.setColorFilter(saved.filter);
+            saved.appliedFilter = view.getColorFilter();
+        }
+        if (ours && tint.getDefaultColor() == text) return;
         if (!ours) saved.nativeIcon = tint;
         view.setImageTintList(saved.icon = ColorStateList.valueOf(text));
+    }
+
+    private void plane(View view) {
+        Saved state = CHANGES.get(view);
+        Drawable current = view.getBackground();
+        int color = surface | 0xff000000;
+        if (state != null && state.plane != null && current == state.plane
+                && state.plane.getColor() == color && view.getBackgroundTintList() == null) return;
+        if (state == null) state = save(view);
+        if (state.plane == null || state.plane != current) {
+            state.nativePlane = current;
+            if (state.fill == null || view.getBackgroundTintList() != state.fill) {
+                state.nativeFill = view.getBackgroundTintList();
+            }
+            state.fill = null;
+        }
+        int left = view.getPaddingLeft(), top = view.getPaddingTop();
+        int right = view.getPaddingRight(), bottom = view.getPaddingBottom();
+        if (view.getBackgroundTintList() != null) view.setBackgroundTintList(null);
+        view.setBackground(state.plane = new ColorDrawable(color));
+        if (view.getPaddingLeft() != left || view.getPaddingRight() != right
+                || view.getPaddingTop() != top || view.getPaddingBottom() != bottom) {
+            view.setPadding(left, top, right, bottom);
+        }
     }
 
     private void fill(View view, boolean shapes) {
@@ -292,11 +396,26 @@ final class ThemePanelContrast {
         return saved;
     }
 
-    // Keep references to palettes only, never to the View or its Activity. Do not undo a later rebind.
+    // Restore only the values that the panel still owns after a native rebind.
     private static final class Saved {
         ColorStateList nativeLabel, label, nativeIcon, icon, nativeFill, fill;
+        android.graphics.ColorFilter filter, appliedFilter, nativeFilter;
+        int filterColor;
+        ColorStateList nativeHint, hint;
+        ColorDrawable plane;
+        Drawable nativePlane;
         void restore(View view) {
+            if (plane != null && view.getBackground() == plane && view.getBackgroundTintList() == null) {
+                view.setBackground(nativePlane);
+                view.setBackgroundTintList(nativeFill);
+            }
+            if (hint != null && ((EditText) view).getHintTextColors() == hint) {
+                ((EditText) view).setHintTextColor(nativeHint);
+            }
             if (label != null && ((TextView) view).getTextColors() == label) ((TextView) view).setTextColor(nativeLabel);
+            if (appliedFilter != null && ((ImageView) view).getColorFilter() == appliedFilter) {
+                ((ImageView) view).setColorFilter(nativeFilter);
+            }
             if (icon != null && ((ImageView) view).getImageTintList() == icon) ((ImageView) view).setImageTintList(nativeIcon);
             if (fill != null && view.getBackgroundTintList() == fill) view.setBackgroundTintList(nativeFill);
         }

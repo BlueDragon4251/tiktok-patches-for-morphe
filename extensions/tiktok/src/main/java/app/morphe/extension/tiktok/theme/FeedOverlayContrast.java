@@ -64,14 +64,29 @@ final class FeedOverlayContrast {
     // IDs from the 48.4.2 home feed hierarchy. Names such as "title" and "desc"
     // are reused by other panels, so require a matching video branch first.
     private static final int CAPTION = 1, ACTIONS = 2, LABEL = 3;
+    private static final int HEADER = 4, TABS = 5, VIDEO = 6, STICKERS = 7;
 
     private static int role(int parentRole, int id) {
         switch (id) {
+            case 0x7f0a8624: return HEADER; // title_bar_container
+            case 0x7f0a8843: return VIDEO; // top_widget_container
+            case 0x7f0a9955: return STICKERS; // video_sticker_container_area
             case 0x7f0a6dd0: // wxg, video author row
             case 0x7f0a1a0a: return CAPTION; // h9s, video caption
             case 0x7f0a3bf0: return ACTIONS; // nlb
         }
-        if (parentRole == CAPTION) {
+        if (parentRole == HEADER && id == 0x7f0a6d86) {
+            return TABS; // wvg, feed tabs; exclude other title bars and their controls
+        } else if (parentRole == VIDEO) {
+            switch (id) {
+                case 0x7f0a9878: // video_caption_layout, auto captions
+                case 0x7f0a2baa: // feed_multi_tag_layout, including content disclosures
+                case 0x7f0a8903: // translation_status_view, also used in comments
+                    return LABEL;
+            }
+        } else if (parentRole == STICKERS && id == 0x7f0a84c8) {
+            return LABEL; // text_translate on video stickers
+        } else if (parentRole == CAPTION) {
             switch (id) {
                 case 0x7f0a1fcf: // desc
                 case 0x7f0a8605: // title
@@ -79,7 +94,11 @@ final class FeedOverlayContrast {
                 case 0x7f0a8e13: // tv_desc
                 case 0x7f0a8e19: // tv_desc_txt_only
                 case 0x7f0a9351: // tv_toggle
+                case 0x7f0a88f0: // translate_button_container
                 case 0x7f0a88ef: // translate_button
+                case 0x7f0a0292: // cve, alternate action beside the caption toggle
+                case 0x7f0a1369: // g0x, secondary caption action
+                case 0x7f0a5300: // rwy, secondary caption text
                     return LABEL;
             }
         } else if (parentRole == ACTIONS) {
@@ -107,7 +126,11 @@ final class FeedOverlayContrast {
                 if (id != 0x7f0a2d2e && !ThemeNativeTargets.isOwned(view)) {
                     apply((ViewGroup) view, role, depth + 1);
                 }
-            } else if (role == LABEL && view instanceof TextView) {
+            } else if (view instanceof TextView && (role == LABEL ||
+                    // The title TextViews in wvg have no resource IDs. Skip badge
+                    // backgrounds and the named notification and icon slots.
+                    (role == TABS && view.getBackground() == null &&
+                            (id == View.NO_ID || (id >>> 24) == 0)))) {
                 TextView text = (TextView) view;
                 Style style = STYLES.get(text);
                 if (style == null) {

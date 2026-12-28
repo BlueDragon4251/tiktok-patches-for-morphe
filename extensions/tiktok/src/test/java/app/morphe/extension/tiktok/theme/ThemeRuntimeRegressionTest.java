@@ -120,6 +120,31 @@ public class ThemeRuntimeRegressionTest {
     }
 
     @Test
+    public void notificationInsetsCoverAnonymousWrapperAndRestoreNativeBackground() {
+        FrameLayout column = new FrameLayout(activity);
+        FrameLayout wrapper = new FrameLayout(activity);
+        View compose = new View(activity);
+        profile.setId(0x7f0a625f);
+        column.setId(0x7f0a2f56);
+        compose.setId(0x7f0a1a66);
+        profile.addView(column);
+        column.addView(wrapper);
+        wrapper.addView(compose);
+        Drawable white = new ColorDrawable(Color.WHITE);
+        wrapper.setBackground(white);
+        wrapper.setPadding(3, 4, 5, 6);
+        ThemePanelContrast.settingsInsets(host);
+        Drawable themed = wrapper.getBackground();
+        assertEquals(ThemeEngine.surfaceColor(activity) | 0xff000000, ((ColorDrawable) themed).getColor());
+        assertEquals(4, wrapper.getPaddingTop());
+        ThemePanelContrast.settingsInsets(host);
+        assertSame(themed, wrapper.getBackground());
+        ThemePanelContrast.restore(host);
+        assertSame(white, wrapper.getBackground());
+        assertNull(column.getBackground());
+    }
+
+    @Test
     public void recognizedSheetRestoresNativeTintAndLabel() {
         android.widget.TextView label = new android.widget.TextView(activity);
         label.setText("Senden an");

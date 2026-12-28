@@ -131,7 +131,7 @@ public final class ThemeNativeTargets {
             View view = parent.getChildAt(i);
             if (!(view instanceof ViewGroup) || isOwned(view)) continue;
             Drawable background = view.getBackground();
-            if (background instanceof ColorDrawable && pageFill(((ColorDrawable) background).getColor(), target.palette)) {
+            if (background instanceof ColorDrawable && !ThemePanelContrast.ownsPlane(view) && pageFill(((ColorDrawable) background).getColor(), target.palette)) {
                 color(view, overlay ? Color.TRANSPARENT : target.palette.background, target);
             }
             pageChildren((ViewGroup) view, overlay, target, depth + 1);

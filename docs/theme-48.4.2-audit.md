@@ -26,3 +26,14 @@ The reference run used a Galaxy A56, Android 17, TikTok 48.4.2 (2024804020), Blu
 The main settings list, Language, Accessibility, BlueIT settings, Interface and the theme picker already had themed surfaces. Verify them again after the update. Keep video content, avatars, unread counts, the create button and switch states unchanged. Retest Default to check restoration.
 
 Do not infer a visual pass from a successful patch run or a palette test. The original review did not inspect private messages, histories, payment and security screens, contact import, account switching, the camera, or live sessions. No screen captures, chats or user identifiers are required in test reports.
+
+## Physical comparison with 1.2.3-dev.484238
+
+The update preserved the account and theme. The same 37 BlueIT patches and Morphe's Disable Play Store updates were selected. The crash buffer did not record a new TikTok failure during the 100-second sample after launch.
+
+- Improved on the device: author, publication date, hashtags and descriptions in For You and STEM, bottom tab labels, profile header and counters, profile drawer text, share title and recipients, search suggestions and the back arrow.
+- Still visible: dark tab icons on profile and inbox, dark profile grid icons, inconsistent top feed tabs and secondary overlays, white gutters in Community, white inbox header and bottom corners, white comment panel, white search header, white feedback sheet, and white notification insets. Check both regular and shopping comment panels.
+- Regressions: the search heading and content preference row labels became light over a white backing. Verify the background and foreground together after initial load and a second navigation.
+- Extra baseline findings: the BlueIT single-choice dialogs for Startup feed and Download quality used a white platform window. The filename editor and theme picker had the correct palette. The profile avatar prompt was white.
+
+The follow-up code for these findings still requires a separate device comparison. A passing build alone does not establish color or coverage on the phone.

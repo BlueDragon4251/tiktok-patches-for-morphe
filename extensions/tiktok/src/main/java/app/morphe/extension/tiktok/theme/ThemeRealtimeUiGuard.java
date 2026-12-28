@@ -521,6 +521,18 @@ public final class ThemeRealtimeUiGuard {
         long lastHintCheckMs;
         long lastStyleMs;
         long nextPanelScan;
+        boolean pendingPanelScan;
+        final Runnable deferredPanels = () -> {
+            pendingPanelScan = false;
+            try {
+                Activity owner = activityRef.get();
+                if (owner == null || owner.isFinishing()) return;
+                View decor = owner.getWindow().getDecorView();
+                if (decor.isAttachedToWindow() && themeActive(decor) && !ThemeNativeTargets.hasChat(decor)) {
+                    ThemePanelContrast.apply(decor);
+                }
+            } catch (Throwable ignored) { }
+        };
         boolean sidebarActive;
 
         Guard(Activity activity, View root) {
@@ -551,6 +563,7 @@ public final class ThemeRealtimeUiGuard {
                     observer.removeOnGlobalLayoutListener(this);
                     observer.removeOnWindowFocusChangeListener(this);
                 }
+                root.removeCallbacks(deferredPanels);
                 root.removeOnAttachStateChangeListener(this);
             } catch (Throwable ignored) {
             }
@@ -582,6 +595,11 @@ public final class ThemeRealtimeUiGuard {
                             FeedOverlayContrast.refresh((ViewGroup) root);
                         }
                     }
+                }
+                else if (dirty && !pendingPanelScan && (activity.getClass().getName().endsWith(".SplashActivity")
+                        || activity.getClass().getName().endsWith(".DetailActivity"))) {
+                    pendingPanelScan = true;
+                    root.postDelayed(deferredPanels, 300L);
                 }
                 if (dirty || now - lastHintCheckMs >= SCREEN_HINT_REFRESH_MS) {
                     screenKind = dynamicScreenKind(root);
