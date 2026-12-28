@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
-# On an ephemeral GitHub-hosted Ubuntu runner: bash smoke.sh SIGNED.apk
-# REQUIRE_BLUEIT=1 also fails if the settings activity is not exported.
+# On an ephemeral GitHub-hosted Ubuntu runner: bash smoke.sh SIGNED.apk PROBE.apk [all|default]
 set -euo pipefail
 fail() { echo "SMOKE=FAIL $1" >&2; exit 1; }
-[[ $# == 1 && -f $1 ]] || fail 'Expected one signed APK'
+[[ $# -ge 1 && $# -le 3 && -f $1 ]] || fail 'Expected signed TikTok and test APKs'
 apk=$(realpath -- "$1")
+profile=stock
+if [[ $# -ge 2 ]]; then probe=$(realpath -- "$2"); profile=${3:-all}; fi
+[[ $profile == all || $profile == default || $profile == stock ]] || fail 'Expected profile all or default'
 pkg=com.zhiliaoapp.musically
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK required}}
 export PATH="$sdk/cmdline-tools/latest/bin:$sdk/platform-tools:$sdk/emulator:$PATH"
 bt=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
 [[ -x $bt/apksigner && -x $bt/aapt ]] || fail 'Android build tools unavailable'
-"$bt/apksigner" verify "$apk" >/dev/null 2>&1 || fail 'APK signature invalid'
-package=$("$bt/aapt" dump badging "$apk" 2>/dev/null | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
-[[ $package == "$pkg" ]] || fail 'Expected global TikTok APK'
+cert() { "$bt/apksigner" verify --print-certs "$1" | sed -nE 's/^(Signer #1|V[0-9.]+ Signer:) certificate SHA-256 digest: ([[:xdigit:]]{64})$/\2/p' | sort -u; }
+package() { "$bt/aapt" dump badging "$1" 2>/dev/null | sed -n "s/^package: name='\([^']*\)'.*/\1/p"; }
+app_cert=$(cert "$apk") || fail 'APK signature invalid'
+[[ -n $app_cert && $(package "$apk") == "$pkg" ]] || fail 'Invalid TikTok APK'
+if [[ $profile != stock ]]; then
+test_cert=$(cert "$probe") || fail 'Probe signature invalid'
+[[ -n $app_cert && $app_cert == "$test_cert" ]] || fail 'Probe must use the same test key'
+[[ $(package "$apk") == "$pkg" && $(package "$probe") == dev.blueit.smoke ]] || fail 'Unexpected APK package'
+fi
 [[ -c /dev/kvm ]] || fail 'KVM device missing'
 if [[ ! -w /dev/kvm && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
     sudo -n chgrp "$(id -gn)" /dev/kvm
@@ -32,7 +40,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 export ANDROID_AVD_HOME="$tmp/avd" ANDROID_EMULATOR_HOME="$tmp"
 mkdir -p "$ANDROID_AVD_HOME"
-image='system-images;android-30;google_apis;x86_64'
+image="system-images;android-${API_LEVEL:-30};google_apis;x86_64"
 name="blueit_$$"
 sdkmanager --sdk_root="$sdk" 'emulator' 'platform-tools' "$image" </dev/null >/dev/null
 printf 'no\n' | avdmanager create avd -n "$name" -k "$image" -d pixel_2 >/dev/null
@@ -60,31 +68,41 @@ echo 'ARM64=PASS'
 device shell input keyevent KEYCODE_WAKEUP
 device shell wm dismiss-keyguard
 timeout 240 adb -s emulator-5580 install "$apk" >/dev/null 2>&1 || fail 'APK installation failed'
+if [[ $profile != stock ]]; then
+timeout 90 adb -s emulator-5580 install -t "$probe" >/dev/null 2>&1 || fail 'Probe installation failed'
+fi
 echo 'INSTALL=PASS'
 
-# Keep UI, activity and crash data in memory only. Do not print device logs or accept prompts.
-python3 - "$pkg" <<'PY'
-import os, re, subprocess, sys, time
+# Isolated clean AVD only. Report startup timing and exception types, never UI contents or account data.
+python3 - "$pkg" "$profile" <<'PY'
+import re, subprocess, sys, time
 
-pkg = sys.argv[1]
+pkg, profile = sys.argv[1:]
 def fail(reason):
+    diagnostics = subprocess.run(["adb", "-s", "emulator-5580", "logcat", "-b", "crash", "-d", "-t", "100"], capture_output=True, timeout=15, text=True, errors="replace")
+    for line in diagnostics.stdout.splitlines():
+        if re.search(r"Exception|Error|Fatal signal|Abort message|#0[0-4] pc|FATAL EXCEPTION|Process: com.zhiliaoapp", line):
+            print(line[:320])
     sys.exit("SMOKE=FAIL " + reason)
 
-def shell(*args, optional=False, tty=False):
+def shell(*args, optional=False, tty=False, timeout=45):
     try:
         opts = ["-tt"] if tty else []
         p = subprocess.run(["adb", "-s", "emulator-5580", "shell", *opts, *args],
-                           capture_output=True, timeout=45, text=True, errors="replace")
+                           capture_output=True, timeout=timeout, text=True, errors="replace")
     except subprocess.TimeoutExpired:
         fail("ADB timeout")
     if p.returncode and not optional:
         fail("ADB failed: " + args[0])
     return p.stdout + p.stderr
 
-def healthy():
+def check_crashes():
     events = shell("logcat", "-b", "events", "-d", "-s", "am_crash:I", "am_anr:I")
     if pkg in events or pkg in shell("logcat", "-b", "crash", "-d"):
         fail("TikTok crash or ANR")
+
+def healthy():
+    check_crashes()
     pid = shell("pidof", pkg, optional=True).strip()
     if not pid.isdigit():
         fail("TikTok process missing")
@@ -100,9 +118,21 @@ def ui():
 def launch(*args):
     return shell("am", "start", "-W", *args, optional=True)
 
-start = launch("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-p", pkg)
-if "Status: ok" not in start:
+entry = shell("cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN",
+              "-c", "android.intent.category.LAUNCHER", pkg).strip().splitlines()[-1]
+if not re.fullmatch(re.escape(pkg) + r"/[.\w$]+", entry):
+    fail("Unable to resolve launcher activity")
+print("Launcher:", entry, flush=True)
+start = launch("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-n", entry)
+print(start[:800], flush=True)
+if "Status: ok" not in start and "Status: timeout" not in start:
     fail("Launcher failed")
+# ARM64 translation can outlast Android's synchronous activity-start wait.
+for _ in range(24):
+    check_crashes()
+    if focused() and shell("pidof", pkg, optional=True).strip().isdigit():
+        break
+    time.sleep(2)
 pid = healthy()
 for _ in range(5):
     time.sleep(4)
@@ -115,25 +145,27 @@ if f'package="{pkg}"' not in ui():
     frames = shell("dumpsys", "gfxinfo", pkg)
     if not re.search(r"Total frames rendered:\s*[1-9]", frames):
         fail("No TikTok UI or rendered frames")
-print("START=PASS UI=PASS")
-
-print("STOCK=PASS")
-sys.exit(0)
-component = pkg + "/com.bytedance.ies.ugc.aweme.commercialize.compliance.personalization.AdPersonalizationActivity"
-result = launch("-n", component, "-a", "blueit_service_settings", "--ez", "blueit_service", "true")
-if "Permission Denial" in result or "not exported" in result:
-    print("BLUEIT=UNVERIFIED (activity inaccessible to shell)")
-    if os.getenv("REQUIRE_BLUEIT") == "1":
-        fail("BlueIT settings inaccessible")
-elif "Status: ok" not in result:
-    fail("BlueIT activity failed to start")
-else:
-    time.sleep(3)
-    page = ui()
-    if not focused() or f'package="{pkg}"' not in page or "BlueIT Service" not in page or "Feed filter" not in page:
-        fail("BlueIT settings UI missing")
-    print("BLUEIT=PASS")
 if healthy() != pid:
-    fail("Process changed during settings check")
+    fail("Process changed during UI check")
+print("START=PASS UI=PASS", flush=True)
+
+if profile == "stock":
+    print("STOCK=PASS")
+    sys.exit(0)
+
+# Instrumentation intentionally restarts the target process. Check result markers and events, not PID.
+result = shell("am", "instrument", "-w", "-r", "-e", "profile", profile,
+               "dev.blueit.smoke/.BlueITProbe", optional=True, timeout=120)
+check_crashes()
+fields = dict(re.findall(r"^INSTRUMENTATION_RESULT: (\w+)=(.*)$", result, re.M))
+sections = "8" if profile == "all" else "7"
+if (not re.search(r"^INSTRUMENTATION_CODE: -1$", result, re.M)
+        or fields.get("probe") != "PASS" or fields.get("flags") != "27/27"
+        or fields.get("sections") != sections):
+    for key in ("stage", "flags", "mismatch"):
+        if re.fullmatch(r"[a-zA-Z0-9_,/]{1,800}", fields.get(key, "")):
+            print(f"{key}={fields[key]}")
+    fail("BlueIT instrumentation")
+print(f"BLUEIT=PASS PROFILE={profile} FLAG_CHECKS=27/27 SECTIONS={sections}")
 print("CRASH_CHECK=PASS")
 PY
