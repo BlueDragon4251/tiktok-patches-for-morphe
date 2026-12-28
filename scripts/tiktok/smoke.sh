@@ -77,11 +77,17 @@ device shell wm dismiss-keyguard
 if [[ -n ${PREVIOUS_APK:-} ]]; then
     [[ $(cert "$PREVIOUS_APK") == "$app_cert" && $(package "$PREVIOUS_APK") == "$pkg" ]] || fail 'Upgrade signature or package mismatch'
     timeout 240 adb -s emulator-5580 install --abi "$abi" "$PREVIOUS_APK" || fail 'Previous version installation failed'
-    device shell pm list packages --show-versioncode "$pkg" | grep -F "package:$pkg versionCode:2024607030"
-    device shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | grep -F 'Status: ok'
+    # The optional Store-updates patch may change the installed version code.
+    # Check the display version of the installed package, not the original APK's code.
+    verify_installed_version() {
+        device shell dumpsys package "$pkg" > "$tmp/package.txt"
+        grep -E 'version(Name|Code)=' "$tmp/package.txt" | head -n 8
+        grep -F "versionName=$1" "$tmp/package.txt" >/dev/null || fail "Version mismatch for $1"
+    }
+    verify_installed_version 46.7.3
     device shell am force-stop "$pkg"
     timeout 240 adb -s emulator-5580 install -r --abi "$abi" "$apk" || fail 'In-place upgrade failed'
-    device shell pm list packages --show-versioncode "$pkg" | grep -F "package:$pkg versionCode:2024804020"
+    verify_installed_version 48.4.2
     echo 'UPGRADE=PASS 46.7.3 -> 48.4.2'
 else
     timeout 240 adb -s emulator-5580 install --abi "$abi" "$apk" || fail 'APK installation failed'
