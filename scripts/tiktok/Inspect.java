@@ -54,41 +54,22 @@ class Inspect {
         }
         for(var c:classes.values()){
             String t=c.getType();
-            if(t.matches(".*(SessionListBaseVH|EnterActivityCenterAction|BaseCommentCell|FollowFeedList|MainPageBusinessAssem|TakoAssem|HomepageViewPagerAssem|ProfileSidebarPageFragment|SidebarPageFragment|ProfilePageMenuFragment|I18nMyProfileFragment|AbstractSearchIntermediateFragmentNew|BaseChatRoomFragment);|LX/(03c3|03c8|18Kc);")){
-                info(c);
-                for(var m:c.getMethods()) {
-                    if(t.endsWith("/BaseCommentCell;") && m.getParameterTypes().size()==1 && m.getReturnType().equals("V") && m.getImplementation()!=null){
-                        for(var i:m.getImplementation().getInstructions()) if(i.getOpcode()==Opcode.IPUT_OBJECT && i instanceof ReferenceInstruction ref && ref.getReference().toString().contains("/Comment;")){dump(m);break;}
-                    }
-                    if(t.endsWith("/SessionListBaseVH;")||t.endsWith("/EnterActivityCenterAction;")||
-                      t.equals("LX/18Kc;") && m.getName().equals("LIZ")||
-                      t.endsWith("/MainPageBusinessAssem;") && m.getName().matches("sh|rc")||
-                      t.endsWith("/TakoAssem;") && m.getParameterTypes().toString().equals("[Z]"))dump(m);
-                }
+            if(t.matches(".*(ChatRoom.*Fragment|ChatRoom.*Activity|.*Session.*VH|SessionList.*|.*Session.*Holder|.*Conversation.*Holder|Inbox.*Fragment|ChatRoom.*Assem);") && t.startsWith("Lcom/ss/")){
+                System.out.println("CHAT "+t+" parent="+c.getSuperclass());
+                for(var m:c.getMethods())if(m.getName().matches("onCreateView|onViewCreated|onBindViewHolder|onBindItemView")||
+                  (t.contains("Session") && m.getParameterTypes().size()==2&&m.getParameterTypes().get(1).toString().equals("I")))System.out.println("CHATMETHOD "+m);
             }
-            for(var m:c.getMethods()){
-                var params=m.getParameterTypes();
-                if(m.getReturnType().endsWith("/FollowFeedList;")||params.size()==1 && params.get(0).toString().endsWith("/FollowFeedList;")){
-                    System.out.println("FOLLOW "+m+" flags="+m.getAccessFlags());
-                    if(m.getImplementation()!=null) for(var i:m.getImplementation().getInstructions()) if(i instanceof ReferenceInstruction ref &&
-                     (ref.getReference().toString().contains("/FollowFeedList;->set")||ref.getReference().toString().contains("Aweme;->isAd")))System.out.println("  "+ref.getReference());
-                }
-                if(m.getImplementation()==null)continue;
-                boolean bitmap=params.toString().contains("Landroid/graphics/Bitmap;")||t.contains("CommentPhoto");
-                boolean dialogs=t.endsWith("/SecApiImpl;") && m.getName().contains("Captcha");
-                if(bitmap||dialogs){
-                    boolean draw=false, mark=false;
-                    var strs=new ArrayList<String>();
-                    for(var i:m.getImplementation().getInstructions()) if(i instanceof ReferenceInstruction ref){
-                        if(ref.getReference().toString().contains("/Canvas;->drawBitmap(Landroid/graphics/Bitmap;FF"))draw=true;
-                        if(ref.getReference() instanceof StringReference st){
-                            if(st.getString().matches(".*(tiktok_logo|image/jpeg|is_pending|watermark|comment_photo|Captcha).*")){mark=true;strs.add(st.getString());}
+            if(t.matches("LX/(0KHe|18Kc);|.*(MainPageBusinessAssem|HomepageViewPagerAssem|BaseCommentCell);")){
+                for(var m:c.getMethods()){
+                    if(m.getImplementation()==null)continue;
+                    if(t.endsWith("BaseCommentCell;")){
+                        if(m.getParameterTypes().size()==1 && m.getReturnType().equals("V")){
+                            for(var i:m.getImplementation().getInstructions())if(i instanceof ReferenceInstruction ref && ref.getReference() instanceof StringReference str && str.getString().equals("comment_panel")){dump(m);break;}
                         }
-                    }
-                    if(draw&&mark || dialogs || strs.contains("[tiktok_logo]")){
-                        System.out.println("MARK "+m+" "+strs);
-                        dump(m);
-                    }
+                    } else if(t.endsWith("MainPageBusinessAssem;")){
+                        if(m.getName().matches("showBottomTab|onViewCreated"))dump(m);
+                        else for(var i:m.getImplementation().getInstructions()) if(i instanceof ReferenceInstruction ref && ref.getReference().toString().contains("setBackgroundColor")){dump(m);break;}
+                    } else if(m.getName().matches("onViewCreated|LIZ"))dump(m);
                 }
             }
         }
