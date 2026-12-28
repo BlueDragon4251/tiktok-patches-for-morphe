@@ -209,7 +209,7 @@ shell("cmd", "connectivity", "airplane-mode", "enable")
 shell("svc", "wifi", "disable")
 shell("logcat", "-c")
 launch("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-n", entry)
-for _ in range(75):
+for _ in range(90):
     check_crashes()
     focused()
     result = shell("logcat", "-d", "-v", "raw", "-s", "BlueITProbe:I")

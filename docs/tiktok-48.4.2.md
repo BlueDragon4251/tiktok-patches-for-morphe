@@ -22,6 +22,8 @@ The [catalog run](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/ac
 
 The [stock comparison](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52277773281) reached the same new-user screen on both original and patched builds. That run's external instrumentation later timed out. The current workflow checks an in-place 46.7.3 to 48.4.2 upgrade with both APKs signed by one temporary key. It then installs a fresh, separate test copy with a test entry point in startup code. The probe is absent from the source bundle. See the latest workflow's device log for the actual pass counts.
 
+The [updated 48.4.2 device run](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52282959805/job/161688172239) passed the same-key upgrade, launch, all 27 status checks and 35 function fixtures. A TikTok onboarding window interrupted the section tour in that run. The UI checks now wait for a focused settings activity and a resumed, visible fragment before inspecting each page. The harness never responds to a consent prompt.
+
 The columns identify assertions in [BlueITProbe.java](../scripts/tiktok/instrumentation/BlueITProbe.java). A status flag shows that the patch registered itself. A fixture exercises code with synthetic input. A dash means no dedicated assertion in that category. Neither column establishes that a server-driven action works on a real account.
 
 | Patch | Status field prefix | Fixture | Still needs a real-world check |

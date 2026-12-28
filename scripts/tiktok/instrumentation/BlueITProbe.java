@@ -50,7 +50,7 @@ public final class BlueITProbe {
         final Context app = entry.getApplicationContext();
         Log.i(TAG, "BOOT");
         new Handler(Looper.getMainLooper()).postDelayed(() ->
-                new Thread(() -> new BlueITProbe(app).runTests(), "BlueIT-Tests").start(), 32000);
+                new Thread(() -> new BlueITProbe(app).runTests(), "BlueIT-Tests").start(), 10000);
     }
 
     private void runOnMainSync(Runnable work) {
@@ -90,6 +90,18 @@ public final class BlueITProbe {
     private final String profile = "all";
     private String stage = "launch";
     private Activity activity;
+
+    // The setup flow may start another activity while we're checking a section.
+    // Ask Android to bring the existing settings instance back. Never interact with
+    // the other window, accept consent, or send an action to a remote service.
+    private void restoreSettings() {
+        Intent show = new Intent("blueit_service_settings")
+                .setClassName(target, ACTIVITY)
+                .putExtra("blueit_service", true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        target.startActivity(show);
+    }
 
     private void mark(String next) {
         stage = next;
@@ -219,12 +231,29 @@ public final class BlueITProbe {
     }
 
     private void inspect(Runnable check) throws Throwable {
-        SystemClock.sleep(550);
-        final Throwable[] error = new Throwable[1];
-        runOnMainSync(() -> {
-            try { check.run(); } catch (Throwable failure) { error[0] = failure; }
-        });
-        if (error[0] != null) throw error[0];
+        SystemClock.sleep(250);
+        for (int attempt = 0; attempt < 48; attempt++) {
+            final boolean[] ready = new boolean[1];
+            final Throwable[] error = new Throwable[1];
+            runOnMainSync(() -> {
+                if (!activity.hasWindowFocus() || activity.isFinishing() || activity.isDestroyed()) return;
+                try {
+                    current(); // Require an attached, resumed and visible BlueIT fragment.
+                    ready[0] = true;
+                } catch (AssertionError notReady) {
+                    return;
+                }
+                try { check.run(); } catch (Throwable failure) { error[0] = failure; }
+            });
+            if (error[0] != null) throw error[0];
+            if (ready[0]) return;
+            if (attempt == 6 || attempt == 20 || attempt == 34) {
+                Log.i(TAG, "phase=refocus_" + stage);
+                restoreSettings();
+            }
+            SystemClock.sleep(175);
+        }
+        throw new AssertionError("Settings screen did not regain focus");
     }
 
     private PreferenceFragment current() {
