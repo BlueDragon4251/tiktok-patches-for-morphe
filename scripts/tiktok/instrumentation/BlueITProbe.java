@@ -549,6 +549,61 @@ public final class BlueITProbe {
                 }
             });
             check("native_feed_getter", this::nativeFeed);
+            check("native_follow_getter", () -> {
+                ClassLoader loader = context.getClassLoader();
+                String prefix = "com.ss.android.ugc.aweme.follow.presenter.";
+                Class<?> list = loader.loadClass(prefix + "FollowFeedList");
+                Class<?> row = loader.loadClass(prefix + "FollowFeed");
+                Class<?> post = loader.loadClass("com.ss.android.ugc.aweme.feed.model.Aweme");
+                Method get = list.getMethod("getItems");
+                Method put = list.getMethod("setItems", List.class);
+                Object batch = list.getConstructor().newInstance();
+                set("REMOVE_ADS", false);
+                set("HIDE_SEEN_VIDEOS", false);
+                set("BLOCKED_KEYWORDS", "blueitfollowfixture");
+
+                // A fresh response may have no list yet. Neither this nor an empty page may crash.
+                List<?> initial = (List<?>) get.invoke(batch);
+                require(initial == null || initial.isEmpty());
+                put.invoke(batch, new ArrayList<>());
+                List<?> empty = (List<?>) get.invoke(batch);
+                require(empty == null || empty.isEmpty());
+
+                // Prefer the known wrapper slot, otherwise require an unambiguous model field.
+                Field content = null;
+                int matches = 0;
+                for (Class<?> owner = row; owner != null; owner = owner.getSuperclass()) {
+                    for (Field field : owner.getDeclaredFields()) {
+                        if (Modifier.isStatic(field.getModifiers()) || field.getType() != post) continue;
+                        matches++;
+                        if (content == null || "aweme".equals(field.getName())) content = field;
+                    }
+                }
+                require(content != null && (matches == 1 || "aweme".equals(content.getName())));
+                content.setAccessible(true);
+                Object drop = post.getConstructor().newInstance(), keep = post.getConstructor().newInstance();
+                try { post.getMethod("setDesc", String.class).invoke(drop, "A BLUEITFOLLOWFIXTURE sample"); }
+                catch (NoSuchMethodException absent) { post.getField("desc").set(drop, "A BLUEITFOLLOWFIXTURE sample"); }
+                java.lang.reflect.Constructor<?> ctor = row.getDeclaredConstructor();
+                ctor.setAccessible(true);
+                Object rejected = ctor.newInstance(), retained = ctor.newInstance();
+                content.set(rejected, drop);
+                content.set(retained, keep);
+                set("BLOCKED_KEYWORDS", "");
+                put.invoke(batch, new ArrayList<>(Arrays.asList(rejected, retained)));
+                List<?> before = (List<?>) get.invoke(batch);
+                require(before != null && before.size() == 2 && before.get(0) == rejected && before.get(1) == retained);
+
+                // Re-read the same batch. Only TikTok's hooked getter may apply the changed rule.
+                set("BLOCKED_KEYWORDS", "blueitfollowfixture");
+                List<?> after = (List<?>) get.invoke(batch);
+                require(after != null && after.size() == 1 && after.get(0) == retained);
+                set("BLOCKED_KEYWORDS", "");
+                put.invoke(batch, new ArrayList<>(Arrays.asList(rejected, retained)));
+                List<?> restored = (List<?>) get.invoke(batch);
+                require(restored != null && restored.size() == 2 && restored.get(0) == rejected && restored.get(1) == retained);
+            });
+
             check("native_video_quality", this::nativeQuality);
             check("seen_threshold", this::seenThreshold);
 

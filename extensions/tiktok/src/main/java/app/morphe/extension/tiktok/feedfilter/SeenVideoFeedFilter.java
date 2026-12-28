@@ -9,7 +9,6 @@ import app.morphe.extension.tiktok.seen.SeenVideoHistory;
 import app.morphe.extension.tiktok.settings.Settings;
 import com.ss.android.ugc.aweme.feed.model.Aweme;
 import com.ss.android.ugc.aweme.feed.model.FeedItemList;
-import com.ss.android.ugc.aweme.follow.presenter.FollowFeed;
 import com.ss.android.ugc.aweme.follow.presenter.FollowFeedList;
 
 /** Separate BlueIT feed pass for locally seen video ids. */
@@ -25,12 +24,13 @@ public final class SeenVideoFeedFilter {
     }
 
     public static void filter(FollowFeedList followFeedList) {
-        if (followFeedList == null || followFeedList.mItems == null) {
+        List<?> items = FollowingModels.items(followFeedList);
+        if (items == null) {
             return;
         }
         filterList(
-                followFeedList.mItems,
-                source -> source instanceof FollowFeed ? ((FollowFeed) source).aweme : null
+                items,
+                FollowingModels::post
         );
     }
 

@@ -13,7 +13,6 @@ import app.morphe.extension.tiktok.settings.Settings;
 import com.ss.android.ugc.aweme.feed.model.Aweme;
 import com.ss.android.ugc.aweme.feed.model.AwemeStatistics;
 import com.ss.android.ugc.aweme.feed.model.FeedItemList;
-import com.ss.android.ugc.aweme.follow.presenter.FollowFeed;
 import com.ss.android.ugc.aweme.follow.presenter.FollowFeedList;
 
 /**
@@ -39,10 +38,11 @@ public final class AdvancedFeedFilter {
     }
 
     public static void filter(FollowFeedList followFeedList) {
-        if (followFeedList == null || followFeedList.mItems == null) return;
+        List<?> items = FollowingModels.items(followFeedList);
+        if (items == null) return;
         filterList(
-                followFeedList.mItems,
-                source -> source instanceof FollowFeed ? ((FollowFeed) source).aweme : null
+                items,
+                FollowingModels::post
         );
     }
 

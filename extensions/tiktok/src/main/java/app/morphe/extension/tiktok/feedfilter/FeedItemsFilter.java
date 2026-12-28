@@ -5,7 +5,6 @@ import app.morphe.extension.shared.settings.BaseSettings;
 import app.morphe.extension.tiktok.settings.Settings;
 import com.ss.android.ugc.aweme.feed.model.Aweme;
 import com.ss.android.ugc.aweme.feed.model.FeedItemList;
-import com.ss.android.ugc.aweme.follow.presenter.FollowFeed;
 import com.ss.android.ugc.aweme.follow.presenter.FollowFeedList;
 
 import java.util.ArrayList;
@@ -62,7 +61,8 @@ public final class FeedItemsFilter {
     }
 
     private static void filterFollowFeedList(FollowFeedList followFeedList, boolean allowRecentSkip) {
-        if (followFeedList == null || followFeedList.mItems == null) {
+        List<?> items = FollowingModels.items(followFeedList);
+        if (items == null) {
             if (BaseSettings.DEBUG.get()) {
                 logNullItems("FollowFeedList", followFeedListNullItemsLogCount);
             }
@@ -71,8 +71,8 @@ public final class FeedItemsFilter {
 
         filterFeedList(
             "FollowFeedList",
-            followFeedList.mItems,
-            container -> (container instanceof FollowFeed) ? ((FollowFeed) container).aweme : null,
+            items,
+            FollowingModels::post,
             allowRecentSkip
         );
     }
