@@ -78,17 +78,20 @@ class Inspect {
                     System.out.println("AB "+m);
             }
             if(renderers>=2)info(c);
-            if(gesture && press && twice){
-                for(var m:c.getMethods())if(m.getName().equals("onSingleTapConfirmed") && m.getImplementation()!=null){
-                    for(var i:m.getImplementation().getInstructions()){
-                        if(i instanceof ReferenceInstruction ref && ref.getReference() instanceof StringReference s &&
-                          s.getString().contains("onSingleTapConfirmed")){
-                            info(c);
-                            for(var g:c.getMethods()) if(g.getName().matches("onSingleTapConfirmed|onDoubleTap|onLongPress"))dump(g);
-                            break;
-                        }
-                    }
+            if(gesture && press && twice) {
+                System.out.println("GESTURE "+t);
+                for(var field:c.getFields()) if (field.getType().matches("LX/(05C4|09e2|09e4|1SVI|1Sin);")) {
+                    info(c);
+                    for(var g:c.getMethods()) if(g.getName().matches("onSingleTapConfirmed|onDoubleTap|onLongPress"))dump(g);
+                    break;
                 }
+            }
+            if(t.matches("LX/(0je4|1bGB|0Af0|03SM|03SU|0vZB|05C4|09e2|09e4|1SVI|1Sin);")){
+                info(c);
+                for(var m:c.getMethods())if(m.getName().matches("post|LIZJ") || t.equals("LX/0vZB;"))dump(m);
+            }
+            if(t.endsWith("/SecApiImpl;")||t.endsWith("/LiveHostUser;")||t.endsWith("/RiskControlService;")) {
+                for(var m:c.getMethods())if(m.getName().matches("popCaptchaV2|popCaptcha|execute"))dump(m);
             }
         }
     }
