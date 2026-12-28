@@ -145,6 +145,8 @@ final class ThemePanelContrast {
                 return;
             }
             ThemePanelContrast panel = new ThemePanelContrast(root.getContext());
+            // Search can reset the same navigation inset even if Friends is off screen.
+            panel.bottomInset(root);
             // The chat and search overlays are siblings of the pager. Other pages can
             // retain thousands of views (and consume a recursive scan's visit budget).
             int[] targets = {0x7f0a1523, 0x7f0a4b47, 0x7f0a29ed, 0x7f0a2ef2, 0x7f0a2d3a, 0x7f0a2f69};
@@ -213,7 +215,16 @@ final class ThemePanelContrast {
                 View row = prompt.getParent() instanceof View ? (View) prompt.getParent() : null;
                 View slot = row == null ? null : row.findViewById(0x7f0a21ed);
                 View close = slot == null ? null : slot.findViewById(0x7f0a21ec);
-                if (action instanceof TextView) ink((TextView) action, 0xff062837);
+                if (action != null) {
+                    // TuxButton can draw its own lettering. Keep both the native label
+                    // and a platform TextView readable over the same dark backing.
+                    if (action instanceof TextView) ink((TextView) action, text);
+                    tintBacking(action);
+                    if ("TuxButton".equals(action.getClass().getSimpleName())
+                            && action.isHardwareAccelerated() && Build.VERSION.SDK_INT >= 33) {
+                        LiveInk.button(action, surface, text);
+                    }
+                }
                 if (close instanceof ImageView) glyph((ImageView) close, text);
             }
             return;
@@ -230,6 +241,14 @@ final class ThemePanelContrast {
 
     }
 
+    private void bottomInset(View root) {
+        View fill = root.findViewById(0x7f0a23f8); // j4h under the app's bottom navigation
+        View bar = root.findViewById(0x7f0a4c3e);
+        if (fill != null && bar != null && fill.getWidth() == bar.getWidth()
+                && fill.getHeight() > 0 && fill.getHeight() < root.getHeight() / 8
+                && fill.getBottom() == root.getHeight()) plane(fill);
+    }
+
     private void friends(ViewGroup header) {
         View tabs = header.findViewById(0x7f0a802b);
         View actions = header.findViewById(0x7f0a165a);
@@ -240,14 +259,20 @@ final class ThemePanelContrast {
             ink((TextView) title, Color.WHITE);
             shadow((TextView) title);
         }
-        if (search instanceof ImageView) glyph((ImageView) search, Color.WHITE);
+        if (search instanceof ImageView) {
+            icon((ImageView) search, true, Color.WHITE);
+            // Some TuxIconViews repaint the icon in their own draw pass. Keep the
+            // original hit target and draw a high-contrast outline above that pass.
+            if ("TuxIconView".equals(search.getClass().getSimpleName()) && search.getWidth() > 0) {
+                Saved state = CHANGES.get(search);
+                if (state.lens == null) {
+                    state.lens = new SearchLens();
+                    search.getOverlay().add(state.lens);
+                }
+                state.lens.setBounds(0, 0, search.getWidth(), search.getHeight());
+            }
+        }
         FeedOverlayContrast.friends(header);
-        View root = header.getRootView();
-        View fill = root.findViewById(0x7f0a23f8); // j4h under the app's bottom navigation
-        View bar = root.findViewById(0x7f0a4c3e);
-        if (fill != null && bar != null && fill.getWidth() == bar.getWidth()
-                && fill.getHeight() > 0 && fill.getHeight() < root.getHeight() / 8
-                && fill.getBottom() == root.getHeight()) plane(fill);
         View panel = header.getParent() instanceof View ? (View) header.getParent() : null;
         View pager = panel == null ? null : panel.findViewById(0x7f0a9a26);
         if (pager instanceof ViewGroup && pager.findViewById(0x7f0a19f8) != null) {
@@ -405,7 +430,13 @@ final class ThemePanelContrast {
                     // The view already paints the theme behind its lettering. Use its empty
                     // right padding as a same-row reference, keeping the panel itself intact.
                     "half4 edge = src.eval(float2(width-2.0,p.y));" +
-                    "float delta = length(c.rgb-edge.rgb) + abs(c.a-edge.a);" +
+                    // The first two LIVE tiles include horizontal gradients. Equal
+                    // neighbours above and below are backing pixels, not letter strokes.
+                    "float dy = max(2.0, width * 0.006);" +
+                    "half4 up = src.eval(p-float2(0.0,dy)); half4 down = src.eval(p+float2(0.0,dy));" +
+                    "float localDelta = max(max(length(c-up),length(c-down))," +
+                    "max(length(c-src.eval(p+float2(dy,0.0))),length(c-src.eval(p-float2(dy,0.0)))));" +
+                    "float delta = min(length(c.rgb-edge.rgb)+abs(c.a-edge.a),localDelta);" +
                     "float3 rgb = c.rgb / c.a; float hi = max(max(rgb.r,rgb.g),rgb.b);" +
                     "float lo = min(min(rgb.r,rgb.g),rgb.b);" +
                     "float mask = smoothstep(0.008,0.055,delta)*(1.0-smoothstep(0.20,0.50,hi))" +
@@ -416,6 +447,22 @@ final class ThemePanelContrast {
             view.setRenderEffect(android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "src"));
             state.liveWidth = view.getWidth();
             state.liveColor = color;
+        }
+        static void button(View view, int surface, int text) {
+            Saved state = CHANGES.get(view);
+            if (state == null) state = save(view);
+            if (state.buttonEffect && state.layerBg == surface && state.layerFg == text) return;
+            android.graphics.RuntimeShader shader = new android.graphics.RuntimeShader(
+                    "uniform shader src; uniform float3 bg; uniform float3 fg;" +
+                    "half4 main(float2 p){ half4 c=src.eval(p); if(c.a < 0.02) return c;" +
+                    "float3 rgb=c.rgb/c.a; float v = min(min(rgb.r,rgb.g),rgb.b);" +
+                    "return half4(mix(bg,fg,smoothstep(0.45,0.70,v))*c.a,c.a); }");
+            shader.setFloatUniform("bg", Color.red(surface)/255f, Color.green(surface)/255f, Color.blue(surface)/255f);
+            shader.setFloatUniform("fg", Color.red(text)/255f, Color.green(text)/255f, Color.blue(text)/255f);
+            view.setRenderEffect(android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "src"));
+            state.layerBg = surface;
+            state.layerFg = text;
+            state.buttonEffect = true;
         }
         static void clear(View view) { view.setRenderEffect(null); }
     }
@@ -835,8 +882,28 @@ final class ThemePanelContrast {
         view.setTextColor(saved.label);
     }
 
-    // TuxIconView can repaint its vector after setImageTintList. Color the final alpha
-    // mask only for the two transparent, monochrome controls we have identified.
+    // TuxIconView can repaint its vector after setImageTintList.
+    private static final class SearchLens extends Drawable {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        @Override public void draw(android.graphics.Canvas canvas) {
+            android.graphics.Rect b = getBounds();
+            float size = Math.min(b.width(), b.height());
+            float x = b.exactCenterX() - size * .034f;
+            float y = b.exactCenterY() - size * .034f;
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            for (int pass = 0; pass < 2; pass++) {
+                paint.setColor(pass == 0 ? 0xAA000000 : Color.WHITE);
+                paint.setStrokeWidth(size * (pass == 0 ? .063f : .033f));
+                canvas.drawCircle(x, y, size * .144f, paint);
+                canvas.drawLine(x + size * .103f, y + size * .103f, x + size * .206f, y + size * .206f, paint);
+            }
+        }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) { paint.setColorFilter(filter); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
     private void glyph(ImageView view, int color) {
         icon(view, true, color);
         if (!view.isHardwareAccelerated() || view.getBackground() != null) return;
@@ -933,13 +1000,15 @@ final class ThemePanelContrast {
         android.graphics.ColorFilter filter, appliedFilter, nativeFilter;
         int filterColor, liveWidth, liveColor, oldShadow, layerBg, layerFg;
         float oldRadius, radius, dx, dy;
-        boolean layer;
+        boolean layer, buttonEffect;
+        SearchLens lens;
         ColorStateList nativeHint, hint;
         ColorDrawable plane;
         Drawable nativePlane;
         void restore(View view) {
             if (layer && view.getLayerType() == View.LAYER_TYPE_HARDWARE) view.setLayerType(View.LAYER_TYPE_NONE, null);
-            if (liveWidth > 0 && Build.VERSION.SDK_INT >= 33) LiveInk.clear(view);
+            if (lens != null) view.getOverlay().remove(lens);
+            if ((buttonEffect || liveWidth > 0) && Build.VERSION.SDK_INT >= 33) LiveInk.clear(view);
             if (radius > 0 && view instanceof TextView) {
                 TextView label = (TextView) view;
                 if (label.getShadowRadius() == radius && label.getShadowColor() == Color.BLACK) {

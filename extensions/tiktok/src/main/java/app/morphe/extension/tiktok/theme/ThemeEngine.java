@@ -159,6 +159,10 @@ public final class ThemeEngine {
             decor.postDelayed(() -> safeApplyActivity(activity), 300L);
             decor.postDelayed(() -> safeApplyActivity(activity), 900L);
             decor.postDelayed(() -> safeApplyActivity(activity), 1800L);
+            if (activity.getClass().getName().endsWith(".SparkActivity")) {
+                decor.postDelayed(() -> safeApplyActivity(activity), 3400L);
+                decor.postDelayed(() -> safeApplyActivity(activity), 5200L);
+            }
         } catch (Throwable throwable) {
             safeDebug("BlueIT Theme Engine scheduling failed", throwable);
         }

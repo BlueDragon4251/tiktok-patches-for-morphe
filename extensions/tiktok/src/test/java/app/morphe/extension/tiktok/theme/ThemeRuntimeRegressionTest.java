@@ -262,7 +262,7 @@ public class ThemeRuntimeRegressionTest {
         action.setTextColor(Color.WHITE);
         notice.addView(action);
         ThemePanelContrast.visible(decor);
-        assertEquals(0xff062837, action.getCurrentTextColor());
+        assertEquals(ThemeEngine.textColor(activity), action.getCurrentTextColor());
         android.widget.ImageView close = new android.widget.ImageView(activity);
         close.setId(0x7f0a21ec);
         block(row, 0x7f0a21ed).addView(close);
@@ -271,6 +271,21 @@ public class ThemeRuntimeRegressionTest {
         ThemePanelContrast.restore(decor);
         assertEquals(Color.WHITE, action.getCurrentTextColor());
         assertNull(close.getColorFilter());
+    }
+
+    @Test
+    public void bottomInsetRecoversAfterSearchWithoutFriendsMounted() {
+        View nav = block(profile, 0x7f0a4c3e);
+        View inset = block(profile, 0x7f0a23f8);
+        inset.layout(0, decor.getHeight() - 48, nav.getWidth(), decor.getHeight());
+        inset.setBackgroundColor(Color.WHITE);
+        ThemePanelContrast.visible(decor);
+        assertTrue(ThemePanelContrast.ownsPlane(inset));
+        inset.setBackground(new ColorDrawable(Color.WHITE));
+        ThemePanelContrast.visible(decor);
+        assertTrue(ThemePanelContrast.ownsPlane(inset));
+        ThemePanelContrast.restore(decor);
+        assertEquals(Color.WHITE, ((ColorDrawable) inset.getBackground()).getColor());
     }
 
     @Test

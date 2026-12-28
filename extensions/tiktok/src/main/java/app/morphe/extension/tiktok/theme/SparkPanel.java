@@ -27,7 +27,10 @@ public final class SparkPanel {
     private static final WeakHashMap<Activity, WeakReference<View>> FROM_CENTER = new WeakHashMap<>();
     private static long preferencesUntil;
     private static volatile long centerRequestUntil;
-    private static long centerLaunchUntil;
+    private static long centerLaunchUntil, fromDrawerUntil;
+    private static final WeakHashMap<Activity, Long> CHECK_DRAWER = new WeakHashMap<>();
+    private static final WeakHashMap<View, Long> NEXT_CHECK = new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> MATCHED = new WeakHashMap<>();
 
     private SparkPanel() { }
 
@@ -42,16 +45,18 @@ public final class SparkPanel {
     static void departing(Activity activity) {
         preferencesUntil = 0;
         centerLaunchUntil = 0;
+        fromDrawerUntil = 0;
         long request = centerRequestUntil;
         centerRequestUntil = 0;
         try {
             long now = SystemClock.uptimeMillis();
-            if (request > now && "com.ss.android.ugc.aweme.splash.SplashActivity".equals(activity.getClass().getName())) {
+            if ("com.ss.android.ugc.aweme.splash.SplashActivity".equals(activity.getClass().getName())) {
                 View drawer = activity.getWindow().getDecorView().findViewById(0x7f0a6de3); // wxz
                 View rows = drawer == null ? null : drawer.findViewById(0x7f0a64c9); // v90
-                if (rows != null && rows.isShown() && rows.getGlobalVisibleRect(new android.graphics.Rect())) {
-                    centerLaunchUntil = now + 5000L;
-                }
+                // The profile drawer may already be sliding out when onPause runs.
+                // Its presence alone allows a bounded menu check, never a color change.
+                if (rows != null) fromDrawerUntil = now + 7000L;
+                if (request > now) centerLaunchUntil = now + 5000L;
                 return;
             }
             if (!"com.ss.android.ugc.aweme.host.TikTokHostActivity".equals(activity.getClass().getName())) return;
@@ -72,6 +77,8 @@ public final class SparkPanel {
             if (!FROM_PREFERENCES.containsKey(activity)) {
                 FROM_PREFERENCES.put(activity, preferencesUntil > SystemClock.uptimeMillis());
                 if (centerLaunchUntil > SystemClock.uptimeMillis()) FROM_CENTER.put(activity, null);
+                if (fromDrawerUntil > SystemClock.uptimeMillis()) CHECK_DRAWER.put(activity, fromDrawerUntil);
+                fromDrawerUntil = 0;
                 preferencesUntil = 0;
                 centerLaunchUntil = 0;
             }
@@ -109,13 +116,44 @@ public final class SparkPanel {
         if (host == null) return null;
         View browser = child(host, "WebKitView");
         if (browser != null) {
+            if (Boolean.TRUE.equals(MATCHED.get(browser))) return frame;
             if (FROM_CENTER.containsKey(activity) && FROM_CENTER.get(activity) == null) {
                 FROM_CENTER.put(activity, new WeakReference<>(browser));
             }
-            return activityCenter(activity, browser) ? frame : null;
+            if (activityCenter(activity, browser)) return frame;
+            Long deadline = CHECK_DRAWER.get(activity);
+            if (deadline != null && deadline > SystemClock.uptimeMillis()) confirmCenterMenu(activity, browser);
+            return null;
         }
         return Boolean.TRUE.equals(FROM_PREFERENCES.get(activity))
                 && keywordPanel(child(host, "0D60")) ? frame : null;
+    }
+
+    // The activity-center landing page can use an opaque local URL and no document
+    // title. Only compare three fixed menu labels on the initial drawer destination.
+    // No bridge, page mutation, script enabling, history inspection or returned text.
+    private static final String CENTER_MENU =
+            "(()=>{const root=document.getElementById('root')||document.body;if(!root)return false;" +
+            "const has=s=>document.evaluate(\"boolean(.//text()[normalize-space(.)='\"+s+\"'])\"," +
+            "root,null,XPathResult.BOOLEAN_TYPE,null).booleanValue;" +
+            "return (has('Aktivitätszentrum')&&has('Aufrufverlauf')&&has('Kommentarverlauf'))||" +
+            "((has('Activity center')||has('Activity Center'))&&has('Watch history')&&has('Comment history'));})()";
+
+    private static void confirmCenterMenu(Activity activity, View browser) {
+        long now = SystemClock.uptimeMillis();
+        Long next = NEXT_CHECK.get(browser);
+        if (next != null && next > now) return;
+        NEXT_CHECK.put(browser, now + 205L);
+        try {
+            android.webkit.ValueCallback<String> result = answer -> {
+                if (!"true".equals(answer) || activity.isFinishing() || !browser.isAttachedToWindow()
+                        || !browser.isShown() || browser.getRootView() != activity.getWindow().getDecorView()) return;
+                MATCHED.put(browser, true);
+                apply(activity);
+            };
+            browser.getClass().getMethod("evaluateJavascript", String.class, android.webkit.ValueCallback.class)
+                    .invoke(browser, CENTER_MENU, result);
+        } catch (ReflectiveOperationException | RuntimeException ignored) { }
     }
 
     private static boolean activityCenter(Activity activity, View browser) {
@@ -131,6 +169,7 @@ public final class SparkPanel {
         boolean launched = original != null && original.get() == browser;
         if (current != null && !current.isEmpty() && !"about:blank".equals(current)) {
             if (centerRoute(current)) return true;
+            if (sparkCenterRoute(activity) && (launched || CHECK_DRAWER.containsKey(activity))) return true;
             // Do not reject an embedded Activity center subpage just because it has
             // a fragment or the app loaded its document through a CDN alias.
             if (launched && sameDocument(browser, current)) return true;
@@ -179,7 +218,8 @@ public final class SparkPanel {
         String path = URI.create(document(url)).normalize().getRawPath();
         if (path == null) return false;
         return path.contains("/activity_center/") || path.endsWith("/activity_center")
-                || path.endsWith("/activity_center.html") || path.contains("/activity-center/");
+                || path.endsWith("/activity_center.html") || path.contains("/activity-center/")
+                || path.contains("/tiktok_activity_center/") || path.contains("/pns_activity_center/");
     }
 
     // Same typed SparkContext field used by the existing external-browser patch. Only
