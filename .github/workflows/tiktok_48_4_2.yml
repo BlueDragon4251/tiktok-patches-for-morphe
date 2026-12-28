@@ -1,4 +1,4 @@
-name: TikTok theme hierarchy inspection
+name: TikTok native palette inspection
 on:
   push:
     branches: ['agent/tiktok-48.4.2-port']
@@ -9,7 +9,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: port-4842-hierarchy-${{ github.ref }}
+  group: port-4842-palette-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,6 +24,11 @@ jobs:
             sha256: '18eaa8e778651cf22175d6856762ec4fbf901cdd8fdf728368824a8b891e6c83'
             profile: manager-dev
             api: '37.0'
+          - version: '46.7.3'
+            profile: stable
+            api: '35'
+            code: '2024607030'
+            sha256: 'b9e96e64e94ac0f9ea229dd0ba743f1930121a8b6941cf9fd87191604da0129e'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -48,10 +53,13 @@ jobs:
           "$BT/aapt" dump badging candidate.apk > badging.txt
           head -1 badging.txt
           grep -F "package: name='com.zhiliaoapp.musically' versionCode='${{ matrix.code }}' versionName='${{ matrix.version }}'" badging.txt
-      - name: Inspect native theme components and color attributes
+      - name: Check native attribute color values in styles
         run: |
           set -euo pipefail
           curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-desktop/releases/download/v2.9.0/morphe-desktop-2.9.0-all.jar -o morphe-desktop.jar
           echo '3da858a137836cf0c98499183320d8689a4df90c7fc62e560156ff6c9d4b54bd  morphe-desktop.jar' | sha256sum -c
-          "$BT/aapt2" dump resources --no-values candidate.apk | grep -Ei 'resource 0x7f060(01c|39b) |resource 0x7f[0-9a-f]{6} (.*:)?attr/(bx|a04)$' || true
-          java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk '^LX/(08dT|09mW|09HG|06Mo|06Lh|0AZO|03NF|0r1H|056N);|/(TuxNavBar|TuxTextView|TuxIconView);' '^(onDraw|setTextColor|setSelected|setIconColor|setTintColor|setText|setTitleColor)$' | grep -E '^C |^F LX/(06Mo|09mW);|^S .*([Cc]olor|[Tt]ext|[Ss]elect|[Dd]raw)|^M |(IGET|INVOKE).*([Cc]olor|[Tt]ext|[Ss]elect|[Dd]raw)'
+          "$BT/aapt2" dump resources candidate.apk > theme.txt
+          grep -m 5 -A 9 -E '^ *resource 0x7f060(01c|39b) ' theme.txt | cut -c1-160
+          grep -Ei '([: /]attr/(bx|a04|ex|a34)([^a-zA-Z0-9_]|$)|0x7f060(01c|39b)[ =:]|android:attr/colorBackground )' theme.txt | grep -v 'resource 0x' | cut -c1-160 | sort | uniq -c | sort -rn | head -n 40 || true
+          grep -m 2 -A 8 -E '^ *resource .*style/' theme.txt | cut -c1-160
+          grep -E '^ *resource .* (color|attr)/(bx|a04|ex|a34)$' theme.txt | head -n 10 || true
