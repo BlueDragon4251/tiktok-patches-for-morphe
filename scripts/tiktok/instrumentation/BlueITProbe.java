@@ -6,7 +6,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import android.app.Fragment;
 import android.app.FragmentManager;
-import android.app.Instrumentation;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -35,7 +37,35 @@ import java.util.Map;
 
 /** Disposable CI emulator only. No logins, remote actions, or user content. */
 @SuppressWarnings("deprecation")
-public final class BlueITProbe extends Instrumentation {
+public final class BlueITProbe {
+    private static final String TAG = "BlueITProbe";
+    private static boolean started;
+    private final Context target;
+
+    private BlueITProbe(Context target) { this.target = target; }
+
+    public static synchronized void boot(Activity entry) {
+        if (started) return;
+        started = true;
+        final Context app = entry.getApplicationContext();
+        Log.i(TAG, "BOOT");
+        new Handler(Looper.getMainLooper()).postDelayed(() ->
+                new Thread(() -> new BlueITProbe(app).runTests(), "BlueIT-Tests").start(), 16000);
+    }
+
+    private void runOnMainSync(Runnable work) {
+        java.util.concurrent.FutureTask<Void> task = new java.util.concurrent.FutureTask<>(work, null);
+        new Handler(Looper.getMainLooper()).post(task);
+        try { task.get(12, TimeUnit.SECONDS); }
+        catch (Exception failure) { throw new AssertionError(failure); }
+    }
+
+    private void finish(int code, Bundle result) {
+        for (String key : result.keySet()) {
+            Log.i(TAG, "RESULT " + key + "=" + result.getString(key));
+        }
+        Log.i(TAG, "CODE " + code);
+    }
     private static final String ACTIVITY =
             "com.bytedance.ies.ugc.aweme.commercialize.compliance.personalization.AdPersonalizationActivity";
     private static final String SETTINGS = "app.morphe.extension.tiktok.settings.";
@@ -57,15 +87,13 @@ public final class BlueITProbe extends Instrumentation {
         "Downloads", "Bypass regional restriction", "App behavior", "Diagnostics"
     };
     private final Bundle report = new Bundle();
-    private String profile;
+    private final String profile = "all";
     private String stage = "launch";
     private Activity activity;
 
     private void mark(String next) {
         stage = next;
-        Bundle marker = new Bundle();
-        marker.putString("phase", next);
-        sendStatus(1, marker);
+        Log.i(TAG, "phase=" + next);
     }
 
     private static String detail(Throwable error) {
@@ -78,17 +106,9 @@ public final class BlueITProbe extends Instrumentation {
         return cause.getClass().getSimpleName();
     }
 
-    @Override public void onCreate(Bundle args) {
-        super.onCreate(args);
-        profile = args.getString("profile", "all");
-        start();
-    }
-
-    // Some hosts wrap Instrumentation. Observe the actual Activity lifecycle instead of
-    // waiting without a deadline for startActivitySync's internal idle callback.
     private void startSettings(Intent intent) throws Exception {
         CountDownLatch resumed = new CountDownLatch(1);
-        Application app = (Application) getTargetContext().getApplicationContext();
+        Application app = (Application) target.getApplicationContext();
         Application.ActivityLifecycleCallbacks events = new Application.ActivityLifecycleCallbacks() {
             @Override public void onActivityResumed(Activity a) {
                 if (ACTIVITY.equals(a.getClass().getName())) {
@@ -113,13 +133,13 @@ public final class BlueITProbe extends Instrumentation {
         }
     }
 
-    @Override public void onStart() {
+    private void runTests() {
         try {
             boolean all = "all".equals(profile);
             require(all || "default".equals(profile));
             mark("launch");
             Intent intent = new Intent("blueit_service_settings")
-                    .setClassName(getTargetContext(), ACTIVITY)
+                    .setClassName(target, ACTIVITY)
                     .putExtra("blueit_service", true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startSettings(intent);
@@ -156,7 +176,7 @@ public final class BlueITProbe extends Instrumentation {
             mark("functions");
             runOnMainSync(activity::finish);
             SystemClock.sleep(350);
-            new Functions(getTargetContext()).run(report);
+            new Functions(target).run(report);
             report.putString("probe", "PASS");
             finish(Activity.RESULT_OK, report);
         } catch (Throwable failure) {
@@ -167,7 +187,7 @@ public final class BlueITProbe extends Instrumentation {
                 // A failed screen must not prevent independent code checks or turn the run green.
                 try {
                     mark("functions_after_ui_error");
-                    new Functions(getTargetContext()).run(report);
+                    new Functions(target).run(report);
                 } catch (Throwable ignored) {
                     report.putString("fallback", "FAIL");
                 }
@@ -306,6 +326,14 @@ public final class BlueITProbe extends Instrumentation {
             if (!originals.containsKey(setting)) originals.put(setting, read(setting));
             save(setting, value);
             return setting;
+        }
+
+        public static final class StoryFixture {
+            int type = 106, reads;
+            public int getType() { return type; }
+            public StoryFixture getUrlLinkSticker() { return this; }
+            // Return a non-URL, even if an unexpected caller supplies a Context.
+            public String getFullURL() { reads++; return null; }
         }
 
         void run(Bundle report) {
@@ -492,6 +520,115 @@ public final class BlueITProbe extends Instrumentation {
             check("native_feed_getter", this::nativeFeed);
             check("native_video_quality", this::nativeQuality);
             check("seen_threshold", this::seenThreshold);
+
+            check("theme_palette", () -> {
+                Class<?> store = type("theme.ThemeStateStore");
+                Method choose = store.getMethod("saveUserPreset", Context.class, String.class);
+                Method current = store.getMethod("currentPreset", Context.class);
+                Object old = current.invoke(null, context);
+                Class<?> engine = type("theme.ThemeEngine");
+                Method background = engine.getMethod("backgroundColor", Context.class);
+                Method accent = engine.getMethod("accentColor", Context.class);
+                try {
+                    // A null context changes the in-process preset without seeding the dedicated store.
+                    choose.invoke(null, null, "midnight_neon");
+                    require("midnight_neon".equals(current.invoke(null, context)));
+                    require(background.invoke(null, context).equals(0xFF03050B));
+                    require(accent.invoke(null, context).equals(0xFF00E5FF));
+                    choose.invoke(null, null, "rose_noir");
+                    require(background.invoke(null, context).equals(0xFF090407));
+                    require(accent.invoke(null, context).equals(0xFFFF4F91));
+                } finally { choose.invoke(null, null, old); }
+            });
+            check("compose_palette", () -> {
+                class Palette {
+                    public long accent = 0xFFFE2C5500000000L;
+                    public long semantic = 0xFF00FF0000000000L;
+                    public long extended = 0xFFFE2C5500000001L;
+                }
+                Palette palette = new Palette();
+                Class<?> store = type("theme.ThemeStateStore");
+                Method choose = store.getMethod("saveUserPreset", Context.class, String.class);
+                Object old = store.getMethod("currentPreset", Context.class).invoke(null, context);
+                Class<?> compose = type("theme.ThemeComposeColorResolver");
+                Method map = compose.getMethod("mapPalette", Object.class);
+                Method color = compose.getMethod("mapColor", long.class);
+                try {
+                    choose.invoke(null, null, "midnight_neon");
+                    require(map.invoke(null, palette) == palette);
+                    require(palette.accent == 0xFF00E5FF00000000L);
+                    require(color.invoke(null, 0x7FFE2C5500000000L).equals(0x7F00E5FF00000000L));
+                    choose.invoke(null, null, "rose_noir");
+                    map.invoke(null, palette);
+                    require(palette.accent == 0xFFFF4F9100000000L);
+                    require(palette.semantic == 0xFF00FF0000000000L && palette.extended == 0xFFFE2C5500000001L);
+                    choose.invoke(null, null, "default");
+                    map.invoke(null, palette);
+                    require(palette.accent == 0xFFFE2C5500000000L);
+                } finally { choose.invoke(null, null, old); }
+            });
+            check("diagnostic_buffer", () -> {
+                Class<?> logs = context.getClassLoader().loadClass(
+                        "app.morphe.extension.shared.settings.preference.LogBufferManager");
+                Method snapshot = logs.getMethod("snapshotForCrash", int.class);
+                String marker = "probe-" + java.util.UUID.randomUUID();
+                logs.getMethod("appendToLogBuffer", String.class).invoke(null, marker);
+                String tail = (String) snapshot.invoke(null, 8192);
+                require(tail.contains(marker) && tail.length() <= 8192);
+                require("".equals(snapshot.invoke(null, 1)));
+            });
+            check("diagnostic_categories", () -> {
+                String prefix = "app.morphe.extension.shared.";
+                Class<?> logs = context.getClassLoader().loadClass(prefix + "settings.preference.LogBufferManager");
+                Class<?> category = context.getClassLoader().loadClass(prefix + "diagnostics.DiagnosticCategory");
+                Method add = logs.getMethod("appendEvent", category, String.class, String.class, String.class);
+                Method build = logs.getMethod("buildExportText");
+                String id = java.util.UUID.randomUUID().toString();
+                String a = "download-" + id, b = "setting-" + id;
+                add.invoke(null, category.getField("DOWNLOADS").get(null), "Probe", "INFO", a);
+                add.invoke(null, category.getField("SETTINGS").get(null), "Probe", "INFO", b);
+                set("DEBUG_LOG_FILTERS", "downloads");
+                String downloads = (String) build.invoke(null);
+                require(downloads.contains(a) && !downloads.contains(b));
+                set("DEBUG_LOG_FILTERS", "settings");
+                String settings = (String) build.invoke(null);
+                require(settings.contains(b) && !settings.contains(a));
+            });
+            check("feature_recorder_delta", () -> {
+                String recorder = "featuregatelab.FeatureGateLearnMode";
+                Method observe = type("featuregatelab.FeatureGateLabRuntime").getMethod(
+                        "overridePlayerValue", String.class, java.lang.reflect.Type.class, Object.class);
+                String key = "probe_" + java.util.UUID.randomUUID();
+                String previous = key + "_before";
+                require(Boolean.FALSE.equals(call(recorder, "isRecording")));
+                require(observe.invoke(null, previous, Integer.class, 11).equals(11));
+                try {
+                    call(recorder, "begin");
+                    require(Boolean.TRUE.equals(call(recorder, "isRecording")));
+                    require(observe.invoke(null, key, Integer.class, 42).equals(42));
+                    String text = (String) call(recorder, "stopAndBuildReport");
+                    require(new org.json.JSONObject(text).getString("target").equals("TikTok 48.4.2 / com.zhiliaoapp.musically"));
+                    org.json.JSONObject delta = new org.json.JSONObject(text)
+                            .getJSONObject("new_or_changed_player_values");
+                    require(!delta.has(previous) && delta.getJSONObject(key).isNull("before"));
+                    require("42".equals(delta.getJSONObject(key).getString("after")));
+                    require(Boolean.FALSE.equals(call(recorder, "isRecording")));
+                    require((Integer) call(recorder, "lastCandidateCount") >= 1);
+                } finally { call(recorder, "cancel"); }
+            });
+            check("story_link_selection", () -> {
+                Method select = type("externalbrowser.ExternalBrowserPatch")
+                        .getMethod("openStoryLink", Object.class, Object.class);
+                StoryFixture story = new StoryFixture();
+                set("OPEN_EXTERNAL_LINKS", false);
+                require(Boolean.FALSE.equals(select.invoke(null, null, story)) && story.reads == 0);
+                set("OPEN_EXTERNAL_LINKS", true);
+                story.type = 105;
+                require(Boolean.FALSE.equals(select.invoke(null, null, story)) && story.reads == 0);
+                story.type = 106;
+                require(Boolean.FALSE.equals(select.invoke(null, null, story)) && story.reads == 1);
+            });
+
 
             report.putString("functions", passed.size() + "/" + (passed.size() + failed.size()));
             report.putString("functionChecks", String.join(",", passed));

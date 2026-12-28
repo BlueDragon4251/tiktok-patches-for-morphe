@@ -1,0 +1,67 @@
+# TikTok 48.4.2 test plan and evidence
+
+This is a candidate for the **global single APK**. Split packages, TikTok Lite and other regional variants have not been tested. The published release stays on 46.7.3.
+
+## Reproduce the run
+
+Run the [candidate workflow](../.github/workflows/tiktok_48_4_2.yml) on this branch. It builds the Android patch bundle with JDK 21, runs the unit tests and generates the catalog from source. It checks the package, version, SHA-256 and signing certificate of the original APK before patching. The two APK hashes are in the [README](../README.md#acceptance-fixtures). The original signing certificate SHA-256 is `9041803e91bcb814b4b4399fb5c85a91640b755e5e8ba76813814bf4cf2ab5ba`.
+
+- The combined profile enables all 37 BlueIT patches, including all three opt-ins. It also enables **Change installer source** with the value `com.android.vending` and **Disable Play Store updates** from Morphe 2.8.0. The workflow checks Morphe Desktop 2.9.0 results for failed or missing patches.
+- Each of the 39 top-level selections is also applied to a fresh copy of the 48.4.2 APK with its required dependencies. These isolated checks verify the patcher's result and the output archive. The device test runs the combined build.
+- The DEX check examines calls from the assembled application into the TikTok extension. Each referenced method must exist, be public and match the invocation kind and argument register count.
+- For the device test, the runner installs the combined ARM64 APK on a clean Android 15 Google APIs emulator with hardware acceleration. It uses a temporary test certificate for both the app and its instrumentation. The test checks a cold launch, foreground UI, process stability and crash/ANR events. The internal test opens the BlueIT activity directly. The original TikTok settings shortcut still needs a manual check.
+- No login, public post, message or purchase is involved. Only the patch bundle, generated patch list and test reports are retained as artifacts. The TikTok binary, test key and virtual device are disposable.
+
+## What changed
+
+Feed and Following API matches account for the newer method shapes. The settings entry, gesture handlers, comment translation, clear display events, feature flag readers, sticker saves and theme selection have updated targets. The inbox theme matcher selects the older signature on 46.7.3. The 48.4.2 catalog remains marked experimental.
+
+## Per-patch coverage
+
+The [combined and isolated results](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52277697749) cover all rows below. The earlier device step in that run stopped at the Android full-screen prompt. [The next run](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52277773281) confirmed that both original and patched builds reached the new-user screen after the prompt was handled. Its subsequent instrumentation timed out.
+
+The [DEX check](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52278578261/job/161672888598) resolved 298 calls to 110 distinct BlueIT methods. The device test now runs the ordinary combined build first, then installs a separate disposable build with a test entry point in startup code. The second build can exercise the settings screen and code fixtures without relying on an external instrumentation restart. The probe is absent from the source bundle. Check the latest workflow's device log for the actual pass counts. A passing patcher result alone never implies a passing UI test.
+
+The columns identify assertions in [BlueITProbe.java](../scripts/tiktok/instrumentation/BlueITProbe.java). A status flag shows that the patch registered itself. A fixture exercises code with synthetic input. A dash means no dedicated assertion in that category. Neither column establishes that a server-driven action works on a real account.
+
+| Patch | Status field prefix | Fixture | Still needs a real-world check |
+|---|---|---|---|
+| Advanced feed filter | `advancedFeedFilter` | `feed_keywords`, `native_feed_getter` | Check a real For You batch and a Following batch with different filters. |
+| Always show publish date | `alwaysShowPublishDate` | `publish_date_gate` | Compare the date on two real posts. |
+| Automatic clear display | `automaticClearDisplay` | `automatic_clear_policy` | Wait for the delay and scroll twice. |
+| BlueIT Service | — | `preferences` | Open the menu through the TikTok settings row and restart. |
+| Copy comments without username | `copyCommentsWithoutUsername` | `copy_comment` | Copy an actual comment and inspect the clipboard. |
+| Custom offline videos limit | — | `offline_limit` | Confirm the custom value in the offline videos dialog. |
+| Diagnostic tools | `diagnostics` | `diagnostic_buffer`, `diagnostic_categories` | Verify the local report on a fresh test installation. |
+| Disable login requirement | — | — | Check logged-out browsing when TikTok presents a gate. |
+| Disable long-press quick share | `disableLongPressQuickShare` | `quick_share` | Hold Share on a video and release without sending. |
+| Disable screen capture detection | — | — | Observe capture behavior on owned test content. |
+| Download quality selector | `advancedDownloads` | `native_video_quality` | Compare resolution on a multi-resolution post. |
+| Downloads | `download` | `comment_filename`, `video_filename`, `photo_filename` | Save a permitted clip and a comment sticker to the gallery. |
+| Enable Live search | `liveSearch` | `live_search` | Open the LIVE drawer and search. |
+| Enable non-personalized search | `nonPersonalizedSearch` | `search_mode` | Inspect the mode selected for a real search. |
+| Feature Gate Lab | — | `gate_passthrough` | Check a supported feature flag and restore its default. |
+| Feature Gate Recorder | `featureGateRecorder` | `feature_recorder_delta` | Enable Learn mode and check that new observations appear. |
+| Feed filter | `feedFilter` | `feed_bounds` | Confirm view and like filters on real posts. |
+| Feed tab navigation | `feedNavigation` | `tab_selection` | Verify top and bottom tabs after reopening the app. |
+| Fix Google login | — | — | Sign in with a dedicated test account on a Play-enabled device. |
+| Gesture remapper | `gestureRemapper` | `gestures` | Check remapped taps and holds on a playing clip. |
+| Hide CAPTCHA popups | `captchaPopupSuppression` | — | Confirm that account and sign-in verification remain available. |
+| Hide already seen videos | `seenVideoFilter` | `seen_threshold` | Reopen the feed after watching a permitted test clip. |
+| Hide floating promotions | `promotionalBanners` | `promotions` | Compare visibility on a feed where a promotion is present. |
+| Hide quick comment reactions | `hideCommentQuickReactions` | `comment_reactions` | Open the comment input and inspect the emoji row. |
+| Hold-and-slide 2x lock | `longPressSpeedLock` | `speed_lock` | Hold, slide and release during playback. |
+| Open external links directly | `externalBrowser` | `story_link_selection` | Inspect the browser handoff on a trusted profile link. |
+| Original Photo Mode downloader | `originalPhotoModeDownloader` | — | Compare the saved photo to an owned source image. |
+| Playback speed | — | `playback_speed` | Switch videos and confirm playback at the selected speed. |
+| Remember clear display | — | `remember_clear` | Switch between videos after changing clear display. |
+| Resume videos after scrolling | `resumeVideoAfterScroll` | `resume_policy` | Return to a clip and compare the playback position. |
+| SIM spoof | `simSpoof` | — | Check that selecting a preset takes effect in the app on a test device. |
+| Sanitize sharing links | — | `share_query` | Inspect a copied share URL without posting. |
+| Show seekbar | — | `seekbar` | Drag the seekbar on a supported clip. |
+| Show seekbar thumbnail | `seekbarThumbnail` | `seek_preview` | Compare preview frames at different playback positions. |
+| Stop video looping | `stopVideoLooping` | `stop_loop` | Let a real clip reach its last frame. |
+| Theme engine | `themeEngine` | `theme_palette`, `compose_palette` | Switch themes and inspect the inbox, chat, feed and settings. |
+| Translate comments | `commentTranslation` | — | Translate a real comment and verify excluded languages. |
+| Change installer source | — | — | Inspect the installer value returned to the installed application. |
+| Disable Play Store updates | — | — | Inspect the update state on a device with Play Store. |

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# On an ephemeral GitHub-hosted Ubuntu runner: bash smoke.sh SIGNED.apk PROBE.apk [all|default]
+# On an ephemeral GitHub-hosted Ubuntu runner: bash smoke.sh SIGNED.apk PROBE-COPY.apk
 set -euo pipefail
 fail() { echo "SMOKE=FAIL $1" >&2; exit 1; }
 [[ $# -ge 1 && $# -le 3 && -f $1 ]] || fail 'Expected signed TikTok and test APKs'
@@ -19,7 +19,7 @@ app_cert=$(cert "$apk") || fail 'APK signature invalid'
 if [[ $profile != stock ]]; then
 test_cert=$(cert "$probe") || fail 'Probe signature invalid'
 [[ -n $app_cert && $app_cert == "$test_cert" ]] || fail 'Probe must use the same test key'
-[[ $(package "$apk") == "$pkg" && $(package "$probe") == dev.blueit.smoke ]] || fail 'Unexpected APK package'
+[[ $(package "$apk") == "$pkg" && $(package "$probe") == "$pkg" ]] || fail 'Unexpected APK package'
 fi
 [[ -c /dev/kvm ]] || fail 'KVM device missing'
 if [[ ! -w /dev/kvm && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
@@ -75,18 +75,15 @@ device shell svc power stayon true
 device shell input keyevent KEYCODE_WAKEUP
 device shell wm dismiss-keyguard
 timeout 240 adb -s emulator-5580 install --abi "$abi" "$apk" || fail 'APK installation failed'
-if [[ $profile != stock ]]; then
-timeout 90 adb -s emulator-5580 install -t "$probe" || fail 'Probe installation failed'
-fi
 echo 'INSTALL=PASS'
 device shell input keyevent KEYCODE_WAKEUP
 device shell wm dismiss-keyguard
 
 # Isolated clean AVD only. Report startup timing and exception types, never UI contents or account data.
-python3 - "$pkg" "$profile" <<'PY'
+python3 - "$pkg" "$profile" "${probe:-}" <<'PY'
 import re, subprocess, sys, time
 
-pkg, profile = sys.argv[1:]
+pkg, profile, probe = sys.argv[1:]
 def fail(reason):
     diagnostics = subprocess.run(["adb", "-s", "emulator-5580", "logcat", "-b", "crash", "-d", "-t", "100"], capture_output=True, timeout=15, text=True, errors="replace")
     for line in diagnostics.stdout.splitlines():
@@ -187,25 +184,33 @@ if profile == "stock":
     print("STOCK=PASS")
     sys.exit(0)
 
-# Instrumentation intentionally restarts the target process. Check result markers and events, not PID.
+# Replace the tested APK with a disposable copy carrying only the in-process test harness.
 shell("am", "force-stop", pkg)
-result = shell("am", "instrument", "-w", "-r", "-e", "profile", profile,
-               "dev.blueit.smoke/.BlueITProbe", optional=True, timeout=120)
-check_crashes()
-for marker in re.findall(r"^INSTRUMENTATION_STATUS: phase=(\w+)", result, re.M):
+subprocess.run(["adb", "-s", "emulator-5580", "install", "-r", "--abi", "arm64-v8a", probe],
+               timeout=200, check=True)
+shell("logcat", "-c")
+launch("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-n", entry)
+for _ in range(75):
+    check_crashes()
+    focused()
+    result = shell("logcat", "-d", "-v", "raw", "-s", "BlueITProbe:I")
+    if re.search(r"^CODE -?\d+$", result, re.M):
+        break
+    time.sleep(2)
+for marker in re.findall(r"^phase=(\w+)", result, re.M):
     print("phase=" + marker, flush=True)
-fields = dict(re.findall(r"^INSTRUMENTATION_RESULT: (\w+)=(.*)$", result, re.M))
+fields = dict(re.findall(r"^RESULT (\w+)=(.*)$", result, re.M))
 for key in ("functions", "functionChecks", "functionFailures"):
     if re.fullmatch(r"[a-zA-Z0-9_,./-]{1,1200}", fields.get(key, "")):
         print(f"{key}={fields[key]}", flush=True)
 sections = "8" if profile == "all" else "7"
-if (not re.search(r"^INSTRUMENTATION_CODE: -1$", result, re.M)
+if (not re.search(r"^CODE -1$", result, re.M)
         or fields.get("probe") != "PASS" or fields.get("flags") != "27/27"
-        or fields.get("functions") != "29/29" or fields.get("sections") != sections):
+        or fields.get("functions") != "35/35" or fields.get("sections") != sections):
     for key in ("stage", "flags", "mismatch", "failureType"):
         if re.fullmatch(r"[a-zA-Z0-9_,/]{1,800}", fields.get(key, "")):
             print(f"{key}={fields[key]}")
-    print("code=", re.findall(r"^INSTRUMENTATION_CODE: (-?\d+)", result, re.M))
+    print("code=", re.findall(r"^CODE (-?\d+)", result, re.M))
     fail("BlueIT instrumentation")
 print(f"BLUEIT=PASS PROFILE={profile} FLAG_CHECKS=27/27 SECTIONS={sections}")
 print("CRASH_CHECK=PASS")
