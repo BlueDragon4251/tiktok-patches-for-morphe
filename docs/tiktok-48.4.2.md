@@ -2,6 +2,12 @@
 
 This is a candidate for the **global single APK**. Split packages, TikTok Lite and other regional variants have not been tested. The published release stays on 46.7.3.
 
+## Candidate 1.2.3-dev.484253
+
+[Run 52328827195](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52328827195) passed all ten jobs. The isolated patch names match all 39 entries in the coverage table below. The full 48.4.2 builds applied 38 selections with the Manager development profile and 39 with the stable desktop profile. Both resolved 295 extension calls to 110 targets and all 28 host members.
+
+Both the API 35 upgrade from 46.7.3 and the clean API 37 installation passed launch and foreground UI checks. Each emulator passed 38 function fixtures and 27 feature-flag checks across eight sections. The bundle manifest declares Patcher 2.9.1. On a physical Galaxy A56, Manager used Patcher 2.10.0-dev.3 and applied the 38 selected patches with no warnings. See the [physical theme comparisons](theme-48.4.2-audit.md) for what was observed on the phone and which checks remain open.
+
 ## Reproduce the run
 
 Run the [candidate workflow](../.github/workflows/tiktok_48_4_2.yml) on this branch. It builds the Android patch bundle with JDK 21, runs the unit tests and generates the catalog from source. It checks the package, version, SHA-256 and signing certificate of the original APK before patching. The two APK hashes are in the [README](../README.md#acceptance-fixtures). The original signing certificate SHA-256 is `9041803e91bcb814b4b4399fb5c85a91640b755e5e8ba76813814bf4cf2ab5ba`.

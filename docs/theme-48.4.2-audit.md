@@ -134,3 +134,11 @@ The A56 installed TikTok 48.4.2 in place with all 37 BlueIT patches and Morphe's
 - The device owner confirmed that the other personal history pages were dark. The separate Ad reviews tab was the exception. A direct visual check reproduced a white page from the tab strip down to the navigation inset. Both web tabs use the same container ID. Selecting only the first matching node can miss the second page.
 
 The [candidate build](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52326883667) passed all ten jobs including the API 35 upgrade and API 37 installation. The disclosure correction passed its automated scope and restoration check. The same disclosure did not appear during the initial physical comparison.
+
+## Physical comparison with 1.2.3-dev.484253
+
+[Candidate 484253](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52328827195) was installed over 484252 on the A56. The selected profile contained 37 BlueIT patches and one Morphe patch. Manager reported zero warnings. Video playback started, the process ID remained stable and no new TikTok crash lines appeared during the first 100 seconds.
+
+- Activity center opened dark on the first attempt. Ad history and Ad reviews both rendered the empty state with a dark background, light headings and muted secondary text. The test switched from history to reviews, back to history and back to reviews. The white page below the tabs no longer appeared on either visit. Returning to the main menu retained the dark theme. The other personal history pages were not reopened during this comparison.
+- Friends retained a white title and search icon over bright and dark scenes. The caption and author remained legible across two video changes. The specific AI disclosure from 484251 did not recur, so its physical verification remains open.
+- A short-lived story notification over the profile showed nearly black text on a dark background. The regular profile header was readable again when the notification disappeared. The transient banner was absent from the retained layout samples. Distinguish it from the persistent profile and chat headers before applying a correction.
