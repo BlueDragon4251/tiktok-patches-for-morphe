@@ -54,12 +54,29 @@ class Inspect {
         }
         for(var c:classes.values()){
             String t=c.getType();
-            boolean screen=t.endsWith("/SettingsComposeRvmpFragment;");
+            boolean screen=false;
+            if(t.matches("Lcom/ss/android/ugc/aweme/feed/panel/BaseListFragmentPanel;|LX/03cA;|Lnv4/m;|LX/0BvY;|LX/0Bms;|LX/05C4;|LX/0Bva;")) {
+                info(c);
+                for(var m:c.getMethods())if(m.getName().matches("getPlayerManager|getDuration|getCurrentPosition|seek"))dump(m);
+            }
+            if(t.endsWith("/StickerItem;") && t.contains("im/common")) info(c);
+            if(t.endsWith("/SettingsComposeRvmpFragment;")) {
+                for(var m:c.getMethods()) if(m.getImplementation()!=null) for(var i:m.getImplementation().getInstructions()){
+                    if(i instanceof ReferenceInstruction ref && ref.getReference().toString().contains("Ljava/util/Comparator;Ljava/lang/Iterable;"))dump(m);
+                }
+            }
             boolean clear=t.endsWith("/ClearModePanelComponent;");
             boolean gesture=false, press=false, twice=false;
             int renderers=0;
             for(var m:c.getMethods()){
                 String n=m.getName();
+                if(n.equals("invokeSuspend") && m.getImplementation()!=null){
+                    for(var i:m.getImplementation().getInstructions())if(i instanceof ReferenceInstruction ri && ri.getReference() instanceof MethodReference ref &&
+                      ref.getReturnType().endsWith("/StickerItem;") && ref.getParameterTypes().toString().contains("/CommentStickerStruct;")){
+                        dump(m);break;
+                    }
+                }
+                if(m.getReturnType().endsWith("/SetSticker;") && m.getParameterTypes().toString().contains("/StickerItem;"))System.out.println("STICKER "+m);
                 if(n.equals("onSingleTapConfirmed"))gesture=true;
                 if(n.equals("onLongPress"))press=true;
                 if(n.equals("onDoubleTap"))twice=true;
