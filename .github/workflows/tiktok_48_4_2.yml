@@ -1,0 +1,43 @@
+name: TikTok 48.4.2 candidate
+on:
+  push:
+    branches: ['agent/tiktok-48.4.2-port']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: candidate-4842-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify the original TikTok APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140 Safari/537.36' \
+            'https://d.apkpure.net/b/APK/com.zhiliaoapp.musically?versionCode=2024804020' -o candidate.apk
+          echo '18eaa8e778651cf22175d6856762ec4fbf901cdd8fdf728368824a8b891e6c83  candidate.apk' | sha256sum -c
+          BT="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1 | xargs dirname)"
+          echo "BT=$BT" >> "$GITHUB_ENV"
+          "$BT/apksigner" verify --print-certs candidate.apk > signer.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 9041803e91bcb814b4b4399fb5c85a91640b755e5e8ba76813814bf4cf2ab5ba' signer.txt
+          "$BT/aapt" dump badging candidate.apk > badging.txt
+          grep -F "package: name='com.zhiliaoapp.musically' versionCode='2024804020' versionName='48.4.2'" badging.txt
+      - name: Build and test extensions and patch bundle
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./gradlew :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:tiktok:testDebugUnitTest --no-daemon
