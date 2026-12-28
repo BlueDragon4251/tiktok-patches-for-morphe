@@ -79,6 +79,62 @@ public class ThemeRuntimeRegressionTest {
     }
 
     @Test
+    public void sameNumericAttrIsNotAlwaysTheLegacyBackground() throws Exception {
+        Class<?>[] params = {int.class, String.class};
+        assertEquals(1, invoke(ThemeColorResolver.class, "nameRole", params, 0x7f06001c, "bx"));
+        assertEquals(-1, invoke(ThemeColorResolver.class, "nameRole", params, 0x7f06001c, "ex"));
+        assertEquals(-1, invoke(ThemeColorResolver.class, "nameRole", params, 0x7f06039b, "a34"));
+        assertEquals(0, invoke(ThemeColorResolver.class, "nameRole", params, 1, "TuxColorImageOverlay"));
+    }
+
+    @Test
+    public void neutralColorsFollowTheAppThemeEvenInSystemNightMode() throws Exception {
+        Context light = new android.view.ContextThemeWrapper(activity, android.R.style.Theme_Material_Light);
+        Context dark = new android.view.ContextThemeWrapper(activity, android.R.style.Theme_Material);
+        Class<?>[] params = {Integer.class, Context.class};
+        assertEquals(3, invoke(ThemeColorResolver.class, "classifyStockColor", params, 0xff161823, light));
+        assertEquals(1, invoke(ThemeColorResolver.class, "classifyStockColor", params, Color.WHITE, light));
+        assertEquals(3, invoke(ThemeColorResolver.class, "classifyStockColor", params, Color.WHITE, dark));
+    }
+
+    @Test
+    public void captionRestoresOnDefaultAndUnrelatedTitlesAreUntouched() {
+        FrameLayout caption = new FrameLayout(activity);
+        caption.setId(0x7f0a1a0a);
+        android.widget.TextView label = new android.widget.TextView(activity);
+        label.setId(0x7f0a1fcf);
+        label.setTextColor(Color.BLACK);
+        caption.addView(label);
+        host.addView(caption);
+        android.widget.TextView unrelated = new android.widget.TextView(activity);
+        unrelated.setId(0x7f0a8605);
+        unrelated.setTextColor(Color.BLACK);
+        host.addView(unrelated);
+        FeedOverlayContrast.refresh(host);
+        assertEquals(Color.WHITE, label.getCurrentTextColor());
+        assertTrue(label.getShadowRadius() > 0);
+        assertEquals(Color.BLACK, unrelated.getCurrentTextColor());
+        ThemeStateStore.saveUserPreset(activity, "default");
+        FeedOverlayContrast.refresh(host);
+        assertEquals(Color.BLACK, label.getCurrentTextColor());
+    }
+
+    @Test
+    public void recognizedSheetRestoresNativeTintAndLabel() {
+        android.widget.TextView label = new android.widget.TextView(activity);
+        label.setText("Senden an");
+        label.setTextColor(Color.BLACK);
+        profile.addView(label);
+        profile.setBackgroundColor(Color.WHITE);
+        ThemePanelContrast.recognizeDialog(profile);
+        assertEquals(ThemeEngine.textColor(activity), label.getCurrentTextColor());
+        assertEquals(ThemeEngine.surfaceColor(activity), profile.getBackgroundTintList().getDefaultColor());
+        ThemePanelContrast.restore(profile);
+        assertEquals(Color.BLACK, label.getCurrentTextColor());
+        assertNull(profile.getBackgroundTintList());
+    }
+
+    @Test
     public void nativeProfileFollowsDrawerScrollWithoutMovingAnUnrelatedView() {
         FrameLayout unrelated = new FrameLayout(activity);
         host.addView(unrelated);

@@ -512,6 +512,7 @@ public final class ThemeRealtimeUiGuard {
             ViewTreeObserver.OnPreDrawListener,
             ViewTreeObserver.OnScrollChangedListener,
             ViewTreeObserver.OnGlobalLayoutListener,
+            ViewTreeObserver.OnWindowFocusChangeListener,
             View.OnAttachStateChangeListener {
         WeakReference<Activity> activityRef;
         final View root;
@@ -519,6 +520,7 @@ public final class ThemeRealtimeUiGuard {
         int screenKind;
         long lastHintCheckMs;
         long lastStyleMs;
+        long nextPanelScan;
         boolean sidebarActive;
 
         Guard(Activity activity, View root) {
@@ -533,6 +535,7 @@ public final class ThemeRealtimeUiGuard {
                     observer.addOnPreDrawListener(this);
                     observer.addOnScrollChangedListener(this);
                     observer.addOnGlobalLayoutListener(this);
+                    observer.addOnWindowFocusChangeListener(this);
                 }
                 root.addOnAttachStateChangeListener(this);
             } catch (Throwable ignored) {
@@ -546,6 +549,7 @@ public final class ThemeRealtimeUiGuard {
                     observer.removeOnPreDrawListener(this);
                     observer.removeOnScrollChangedListener(this);
                     observer.removeOnGlobalLayoutListener(this);
+                    observer.removeOnWindowFocusChangeListener(this);
                 }
                 root.removeOnAttachStateChangeListener(this);
             } catch (Throwable ignored) {
@@ -569,6 +573,16 @@ public final class ThemeRealtimeUiGuard {
                 }
 
                 long now = SystemClock.uptimeMillis();
+                if (dirty && now >= nextPanelScan) {
+                    nextPanelScan = now + 280;
+                    String name = activity.getClass().getName();
+                    if (name.endsWith(".SplashActivity") || name.endsWith(".DetailActivity")) {
+                        ThemePanelContrast.apply(root);
+                        if (name.endsWith(".DetailActivity") && root instanceof ViewGroup) {
+                            FeedOverlayContrast.refresh((ViewGroup) root);
+                        }
+                    }
+                }
                 if (dirty || now - lastHintCheckMs >= SCREEN_HINT_REFRESH_MS) {
                     screenKind = dynamicScreenKind(root);
                     lastHintCheckMs = now;
@@ -590,6 +604,44 @@ public final class ThemeRealtimeUiGuard {
             } catch (Throwable ignored) {
             }
             return true;
+        }
+
+        @Override
+        public void onWindowFocusChanged(boolean focused) {
+            try {
+                Activity owner = activityRef.get();
+                if (owner == null || !themeActive(root)) return;
+                if (focused) {
+                    dirty = true;
+                    nextPanelScan = 0;
+                    return;
+                }
+                // A Dialog is outside the activity hierarchy. Inspect it only when the
+                // host loses focus, with one follow-up for asynchronous sheet inflation.
+                if (android.os.Build.VERSION.SDK_INT < 29 || ThemeNativeTargets.hasChat(root)) return;
+                String name = owner.getClass().getName();
+                if (!name.endsWith(".SplashActivity") && !name.endsWith(".DetailActivity")) return;
+                root.post(this::styleDialogs);
+                root.postDelayed(this::styleDialogs, 360L);
+            } catch (Throwable ignored) { }
+        }
+
+        private void styleDialogs() {
+            try {
+                Activity owner = activityRef.get();
+                if (owner == null || owner.isFinishing() || !root.isAttachedToWindow()
+                        || root.hasWindowFocus() || !themeActive(root)
+                        || android.os.Build.VERSION.SDK_INT < 29) return;
+                for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+                    if (window == root || !window.isShown() || !window.hasWindowFocus()) continue;
+                    android.content.Context context = window.getContext();
+                    for (int i = 0; i < 10 && context instanceof android.content.ContextWrapper
+                            && context != owner; i++) {
+                        context = ((android.content.ContextWrapper) context).getBaseContext();
+                    }
+                    if (context == owner) ThemePanelContrast.recognizeDialog(window);
+                }
+            } catch (Throwable ignored) { }
         }
 
         @Override
