@@ -105,9 +105,11 @@ internal object FollowFeedFingerprint : Fingerprint(
 internal object FollowFeedListGetItemsFingerprint : Fingerprint(
     definingClass = "Lcom/ss/android/ugc/aweme/follow/presenter/FollowFeedList;",
     name = "getItems",
-    accessFlags = listOf(AccessFlags.PUBLIC),
     returnType = "Ljava/util/List;",
     parameters = emptyList(),
+    // Public in older builds and public final in newer ones. Morphe compares exact flags.
+    custom = { method, _ -> AccessFlags.PUBLIC.isSet(method.accessFlags) &&
+        !AccessFlags.STATIC.isSet(method.accessFlags) && method.implementation != null },
 )
 
 internal object TakoAiFeedButtonSetVisibleFingerprint : Fingerprint(

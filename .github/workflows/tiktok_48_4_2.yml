@@ -9,11 +9,47 @@ permissions:
   packages: read
 
 concurrency:
-  group: candidate-4842-${{ github.ref }}
+  group: port-checks-4842-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+          cache-cleanup: never
+      - name: Build and test extensions and patch bundle
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./gradlew :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:tiktok:testDebugUnitTest --no-daemon
+      - name: Resolve runtime bundle and pinned stable Morphe tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t bundles < <(find patches/build/libs -maxdepth 1 -name '*.mpp' ! -name '*-sources.mpp' ! -name '*-javadoc.mpp')
+          test "${#bundles[@]}" -eq 1
+          echo "MPP=${bundles[0]}" >> "$GITHUB_ENV"
+          mkdir -p bundle
+          cp "${bundles[0]}" bundle/blueit.mpp
+          cp patches-list.json bundle/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: port-bundle
+          path: bundle/
+          retention-days: 7
+
   candidate:
+    needs: bundle
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -38,21 +74,15 @@ jobs:
           "$BT/aapt" dump badging candidate.apk > badging.txt
           head -1 badging.txt
           grep -F "package: name='com.zhiliaoapp.musically' versionCode='2024804020' versionName='48.4.2'" badging.txt
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v5
         with:
-          cache-read-only: false
-          cache-cleanup: never
-      - name: Build and test extensions and patch bundle
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: ./gradlew :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:tiktok:testDebugUnitTest --no-daemon
-      - name: Resolve runtime bundle and pinned stable Morphe tools
-        shell: bash
+          name: port-bundle
+          path: bundle
+      - name: Verify stable Morphe CLI and extra patches
         run: |
           set -euo pipefail
-          mapfile -t bundles < <(find patches/build/libs -maxdepth 1 -name '*.mpp' ! -name '*-sources.mpp' ! -name '*-javadoc.mpp')
-          test "${#bundles[@]}" -eq 1
-          echo "MPP=${bundles[0]}" >> "$GITHUB_ENV"
+          echo "MPP=bundle/blueit.mpp" >> "$GITHUB_ENV"
+          cp bundle/patches-list.json .
           curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-desktop/releases/download/v2.9.0/morphe-desktop-2.9.0-all.jar -o morphe-desktop.jar
           curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-patches/releases/download/v2.8.0/patches-2.8.0.mpp -o morphe-extra-patches.mpp
           echo '3da858a137836cf0c98499183320d8689a4df90c7fc62e560156ff6c9d4b54bd  morphe-desktop.jar' | sha256sum -c
@@ -215,7 +245,7 @@ jobs:
       - name: Sign ephemeral test builds and run Android instrumentation
         timeout-minutes: 18
         env:
-          API_LEVEL: '31'
+          API_LEVEL: '35'
         shell: bash
         run: |
           set -euo pipefail
@@ -231,9 +261,14 @@ jobs:
           "$BT/apksigner" verify "$tmp/test.apk" > /dev/null
           bash scripts/tiktok/instrumentation/build-probe.sh "$tmp/test.p12" "$tmp/probe.apk"
           bash scripts/tiktok/smoke.sh "$tmp/test.apk" "$tmp/probe.apk" all
-  inspect:
+  isolated:
+    needs: bundle
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
@@ -251,13 +286,26 @@ jobs:
           echo '18eaa8e778651cf22175d6856762ec4fbf901cdd8fdf728368824a8b891e6c83  candidate.apk' | sha256sum -c
           BT="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1 | xargs dirname)"
           echo "BT=$BT" >> "$GITHUB_ENV"
-          "$BT/apksigner" verify --print-certs candidate.apk | tee signer.txt
+          "$BT/apksigner" verify --print-certs candidate.apk > signer.txt
           grep -F 'certificate SHA-256 digest: 9041803e91bcb814b4b4399fb5c85a91640b755e5e8ba76813814bf4cf2ab5ba' signer.txt
           "$BT/aapt" dump badging candidate.apk > badging.txt
           head -1 badging.txt
           grep -F "package: name='com.zhiliaoapp.musically' versionCode='2024804020' versionName='48.4.2'" badging.txt
-      - name: Inspect Android contracts
+      - uses: actions/download-artifact@v5
+        with:
+          name: port-bundle
+          path: bundle
+      - name: Apply each patch separately with its dependencies
         run: |
+          set -euo pipefail
           curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-desktop/releases/download/v2.9.0/morphe-desktop-2.9.0-all.jar -o morphe-desktop.jar
+          curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-patches/releases/download/v2.8.0/patches-2.8.0.mpp -o morphe-extra-patches.mpp
           echo '3da858a137836cf0c98499183320d8689a4df90c7fc62e560156ff6c9d4b54bd  morphe-desktop.jar' | sha256sum -c
-          java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk '/ChatListBaseVH;|/BaseChatRootFragment;|^LX/0615;|^LX/18Kc;' '.*'
+          echo 'fcef1aa1c63134da725941164457116893896e6146f55c1d51ec4383732892f5  morphe-extra-patches.mpp' | sha256sum -c
+          python3 scripts/tiktok/isolated.py ${{ matrix.part }} 6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-${{ matrix.part }}
+          path: isolated-*.json
+          retention-days: 7
