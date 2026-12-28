@@ -40,7 +40,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 export ANDROID_AVD_HOME="$tmp/avd" ANDROID_EMULATOR_HOME="$tmp"
 mkdir -p "$ANDROID_AVD_HOME"
-image="system-images;android-${API_LEVEL:-30};google_apis;x86_64"
+image="system-images;android-${API_LEVEL:-30};${IMAGE_TAG:-google_apis};x86_64"
 name="blueit_$$"
 sdkmanager --sdk_root="$sdk" 'emulator' 'platform-tools' "$image" </dev/null >/dev/null
 printf 'no\n' | avdmanager create avd -n "$name" -k "$image" -d pixel_2 >/dev/null
@@ -63,13 +63,16 @@ until [[ $(device shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 
     sleep 3
 done
 device emu avd name | tr -d '\r' | grep -Fx "$name" >/dev/null || fail 'Unexpected AVD identity'
-device shell getprop ro.product.cpu.abilist | tr -d '\r' | tr ',' '\n' | grep -Fx arm64-v8a >/dev/null || fail 'No ARM64 translation'
-echo 'ARM64=PASS'
+abis=$(device shell getprop ro.product.cpu.abilist | tr -d '\r')
+echo "ABIs=$abis"
+abi=${APK_ABI:-arm64-v8a}
+[[ ,$abis, == *,"$abi",* ]] || fail "No $abi translation"
+echo "ABI=$abi PASS"
 device shell input keyevent KEYCODE_WAKEUP
 device shell wm dismiss-keyguard
-timeout 240 adb -s emulator-5580 install "$apk" >/dev/null 2>&1 || fail 'APK installation failed'
+timeout 240 adb -s emulator-5580 install --abi "$abi" "$apk" || fail 'APK installation failed'
 if [[ $profile != stock ]]; then
-timeout 90 adb -s emulator-5580 install -t "$probe" >/dev/null 2>&1 || fail 'Probe installation failed'
+timeout 90 adb -s emulator-5580 install -t "$probe" || fail 'Probe installation failed'
 fi
 echo 'INSTALL=PASS'
 
