@@ -10,7 +10,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: smoke-next-4842-${{ github.ref }}
+  group: smoke-cycle-4842-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

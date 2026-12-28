@@ -92,6 +92,13 @@ def fail(reason):
     for line in diagnostics.stdout.splitlines():
         if re.search(r"Exception|Error|Fatal signal|Abort message|#0[0-4] pc|FATAL EXCEPTION|Process: com.zhiliaoapp", line):
             print(line[:320])
+    if "instrumentation" in reason or "timeout am" in reason:
+        for line in shell("dumpsys", "activity", "activities", optional=True).splitlines():
+            if "topResumedActivity=" in line:
+                print(line.strip()[:260], flush=True)
+        for line in shell("logcat", "-d", "-s", "ActivityTaskManager:W", "ActivityManager:W", optional=True).splitlines():
+            if ("com.zhiliaoapp" in line or "blueit.smoke" in line) and re.search("blocked|[Dd]enied|[Bb]ackground activity|[Ii]nstrumentation|start timeout", line):
+                print(line[:220], flush=True)
     sys.exit("SMOKE=FAIL " + reason)
 
 def shell(*args, optional=False, tty=False, timeout=45):
@@ -181,6 +188,7 @@ if profile == "stock":
     sys.exit(0)
 
 # Instrumentation intentionally restarts the target process. Check result markers and events, not PID.
+shell("am", "force-stop", pkg)
 result = shell("am", "instrument", "-w", "-r", "-e", "profile", profile,
                "dev.blueit.smoke/.BlueITProbe", optional=True, timeout=120)
 check_crashes()

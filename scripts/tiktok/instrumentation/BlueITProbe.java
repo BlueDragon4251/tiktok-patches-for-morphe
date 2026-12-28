@@ -1,6 +1,9 @@
 package dev.blueit.smoke;
 
 import android.app.Activity;
+import android.app.Application;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import android.app.Fragment;
 import android.app.FragmentManager;
 import android.app.Instrumentation;
@@ -81,6 +84,35 @@ public final class BlueITProbe extends Instrumentation {
         start();
     }
 
+    // Some hosts wrap Instrumentation. Observe the actual Activity lifecycle instead of
+    // waiting without a deadline for startActivitySync's internal idle callback.
+    private void startSettings(Intent intent) throws Exception {
+        CountDownLatch resumed = new CountDownLatch(1);
+        Application app = (Application) getTargetContext().getApplicationContext();
+        Application.ActivityLifecycleCallbacks events = new Application.ActivityLifecycleCallbacks() {
+            @Override public void onActivityResumed(Activity a) {
+                if (ACTIVITY.equals(a.getClass().getName())) {
+                    activity = a;
+                    resumed.countDown();
+                }
+            }
+            @Override public void onActivityCreated(Activity a, Bundle b) {}
+            @Override public void onActivityStarted(Activity a) {}
+            @Override public void onActivityPaused(Activity a) {}
+            @Override public void onActivityStopped(Activity a) {}
+            @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
+            @Override public void onActivityDestroyed(Activity a) {}
+        };
+        app.registerActivityLifecycleCallbacks(events);
+        try {
+            app.startActivity(intent);
+            mark("await_resume");
+            require(resumed.await(25, TimeUnit.SECONDS));
+        } finally {
+            app.unregisterActivityLifecycleCallbacks(events);
+        }
+    }
+
     @Override public void onStart() {
         try {
             boolean all = "all".equals(profile);
@@ -90,7 +122,7 @@ public final class BlueITProbe extends Instrumentation {
                     .setClassName(getTargetContext(), ACTIVITY)
                     .putExtra("blueit_service", true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            activity = startActivitySync(intent);
+            startSettings(intent);
             mark("created");
             require(activity != null && ACTIVITY.equals(activity.getClass().getName()));
             mark("master");
@@ -123,7 +155,7 @@ public final class BlueITProbe extends Instrumentation {
             report.putString("sections", Integer.toString(count));
             mark("functions");
             runOnMainSync(activity::finish);
-            waitForIdleSync();
+            SystemClock.sleep(350);
             new Functions(getTargetContext()).run(report);
             report.putString("probe", "PASS");
             finish(Activity.RESULT_OK, report);
@@ -131,6 +163,15 @@ public final class BlueITProbe extends Instrumentation {
             // Only emit our own labels. Exception messages may contain runtime data.
             report.putString("probe", "FAIL");
             report.putString("stage", stage);
+            if (!"functions".equals(stage)) {
+                // A failed screen must not prevent independent code checks or turn the run green.
+                try {
+                    mark("functions_after_ui_error");
+                    new Functions(getTargetContext()).run(report);
+                } catch (Throwable ignored) {
+                    report.putString("fallback", "FAIL");
+                }
+            }
             finish(Activity.RESULT_CANCELED, report);
         }
     }
@@ -156,8 +197,7 @@ public final class BlueITProbe extends Instrumentation {
     }
 
     private void inspect(Runnable check) throws Throwable {
-        waitForIdleSync();
-        SystemClock.sleep(350);
+        SystemClock.sleep(550);
         final Throwable[] error = new Throwable[1];
         runOnMainSync(() -> {
             try { check.run(); } catch (Throwable failure) { error[0] = failure; }
