@@ -123,3 +123,14 @@ The [candidate build](https://github.com/BlueDragon4251/tiktok-patches-for-morph
 - The Activity center overview stayed white on first launch. A numeric diagnostic confirmed that the dark palette and the WebKit container were both available, but the launch marker was missing. Returning from the ad activity tab positively identified the menu and turned the whole surface dark, including both system insets. It stayed dark across a trip to the Activity center settings. Both native destinations were dark on their own.
 - The Friends magnifier and title were white. Author, caption, action counts and bottom tabs were legible. The small content disclosure beneath the caption was still dark.
 - The top two promoted LIVE rows were legible without the white edge. The navigation inset stayed dark after closing Search.
+
+## Physical comparison with 1.2.3-dev.484252
+
+The A56 installed TikTok 48.4.2 in place with all 37 BlueIT patches and Morphe's Disable Play Store updates. Manager showed no warnings. The app opened and played a video. No process restart or new TikTok crash entry appeared during the first 100 seconds after launch.
+
+- The first direct navigation from the profile drawer opened a dark Activity center without visiting a subpage first. Closing it and reopening it from the drawer produced the same result. All seven labels, the title and the back and settings icons were legible. The row icons remain dimmer than the labels.
+- Activity center settings and the default empty ad activity tab both showed dark headers, content and bottom insets. The main page remained dark on both returns. No setting was changed.
+- The temporary numeric milestone log was removed. The launch marker now survives an intervening pause. The regression tests check a pressed menu cell, neighboring cells and restoration of the video disclosure when returning to the default preset.
+- The device owner confirmed that the other personal history pages were dark. The separate Ad reviews tab was the exception. A direct visual check reproduced a white page from the tab strip down to the navigation inset. Both web tabs use the same container ID. Selecting only the first matching node can miss the second page.
+
+The [candidate build](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52326883667) passed all ten jobs including the API 35 upgrade and API 37 installation. The disclosure correction passed its automated scope and restoration check. The same disclosure did not appear during the initial physical comparison.

@@ -76,23 +76,6 @@ final class ThemePanelContrast {
             plane(body);
             if (!ThemeNativeTargets.isOwned(header)) ThemeNativeTargets.header(header);
             historyRows(body, 0);
-            View web = body.findViewById(0x7f0a0383);
-            if (web instanceof ViewGroup && web.isShown() && web.isHardwareAccelerated()
-                    && ThemeEngine.isDarkUi(web.getContext())) {
-                ViewGroup stack = (ViewGroup) web;
-                if (stack.getChildCount() != 1 || !(stack.getChildAt(0) instanceof ViewGroup)) return;
-                ViewGroup hostView = (ViewGroup) stack.getChildAt(0);
-                if (hostView.getChildCount() == 0 || !"WebKitView".equals(hostView.getChildAt(0).getClass().getSimpleName())) return;
-                Saved state = CHANGES.get(web);
-                if (state == null) state = save(web);
-                if (!state.layer && web.getLayerType() != View.LAYER_TYPE_NONE) return;
-                if (!state.layer || state.layerBg != surface || state.layerFg != text) {
-                    web.setLayerType(View.LAYER_TYPE_HARDWARE, SparkPanel.palette(surface, text));
-                    state.layer = true;
-                    state.layerBg = surface;
-                    state.layerFg = text;
-                }
-            }
             return;
         }
         header = host.findViewById(0x7f0a5242); // rrt
@@ -109,9 +92,40 @@ final class ThemePanelContrast {
         plane(options);
     }
 
+    // Ad history and ad reviews keep separate d1x containers in the same body.
+    // findViewById can return a hidden sibling. Handle each visible page during
+    // the existing bounded native walk and never descend into web content.
+    private void historyPage(ViewGroup page) {
+        if (!page.isShown() || !page.isHardwareAccelerated() || !ThemeEngine.isDarkUi(page.getContext())) return;
+        for (int i = 0; i < Math.min(page.getChildCount(), 8); i++) {
+            View child = page.getChildAt(i);
+            if (!(child instanceof ViewGroup) || child.getVisibility() != View.VISIBLE) continue;
+            ViewGroup host = (ViewGroup) child;
+            for (int j = 0; j < Math.min(host.getChildCount(), 8); j++) {
+                View browser = host.getChildAt(j);
+                if (browser.getVisibility() != View.VISIBLE
+                        || !"WebKitView".equals(browser.getClass().getSimpleName())) continue;
+                Saved state = CHANGES.get(page);
+                if (state == null) state = save(page);
+                int type = page.getLayerType();
+                if (type != View.LAYER_TYPE_NONE && !(state.layer && type == View.LAYER_TYPE_HARDWARE)) return;
+                if (!state.layer || type == View.LAYER_TYPE_NONE || state.layerBg != surface || state.layerFg != text) {
+                    page.setLayerType(View.LAYER_TYPE_HARDWARE, SparkPanel.palette(surface, text));
+                    state.layer = true;
+                    state.layerBg = surface;
+                    state.layerFg = text;
+                }
+                return;
+            }
+        }
+    }
+
     private void historyRows(View node, int depth) {
-        if (depth > 8 || remaining-- < 1 || node.getVisibility() != View.VISIBLE
-                || node instanceof WebView || node.getId() == 0x7f0a0383) return;
+        if (depth > 8 || remaining-- < 1 || node.getVisibility() != View.VISIBLE || node instanceof WebView) return;
+        if (node.getId() == 0x7f0a0383) {
+            if (node instanceof ViewGroup) historyPage((ViewGroup) node);
+            return;
+        }
         if (node instanceof TextView) {
             switch (node.getId()) {
                 case 0x7f0a8f2c: // date range

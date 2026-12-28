@@ -188,9 +188,16 @@ public final class ThemeNativeTargets {
                 observer.addOnScrollChangedListener(this);
                 observer.addOnGlobalLayoutListener(this);
                 onGlobalLayout();
+            } else if (kind == HEADER && view.getId() == 0x7f0a524a) {
+                observer.addOnGlobalLayoutListener(this);
             }
         }
         @Override public void onGlobalLayout() {
+            if (kind == HEADER) {
+                // A tab change may draw only once before the ordinary rescan is due.
+                nextHistoryRefresh = 0;
+                return;
+            }
             try {
                 View root = reference.get();
                 if (root == null || kind != PROFILE) return;
@@ -204,7 +211,7 @@ public final class ThemeNativeTargets {
             if (observer != null && observer.isAlive()) {
                 observer.removeOnPreDrawListener(this);
                 observer.removeOnScrollChangedListener(this);
-                if (kind == PROFILE) observer.removeOnGlobalLayoutListener(this);
+                if (kind == PROFILE || kind == HEADER) observer.removeOnGlobalLayoutListener(this);
             }
             observer = null;
             restoreClips();

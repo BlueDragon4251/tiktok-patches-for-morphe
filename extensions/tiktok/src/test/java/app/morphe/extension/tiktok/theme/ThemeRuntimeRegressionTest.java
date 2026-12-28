@@ -458,6 +458,44 @@ public class ThemeRuntimeRegressionTest {
         assertFalse(SparkPanel.centerRoute("https://www.tiktok.com@other.example/activity_center/"));
     }
 
+    private static final class WebKitView extends View {
+        WebKitView(Context context) { super(context); }
+    }
+
+    private FrameLayout adPage(FrameLayout body) {
+        FrameLayout owner = block(body, View.NO_ID);
+        FrameLayout page = new FrameLayout(activity) {
+            @Override public boolean isHardwareAccelerated() { return true; }
+        };
+        page.setId(0x7f0a0383);
+        owner.addView(page);
+        block(page, View.NO_ID).addView(new WebKitView(activity));
+        return page;
+    }
+
+    @Test
+    public void adReviewsAreThemedBehindAHiddenPageWithTheSameId() {
+        FrameLayout screen = block(profile, 0x7f0a625f);
+        FrameLayout container = block(screen, View.NO_ID);
+        block(container, 0x7f0a524a);
+        block(container, 0x7f0a8005);
+        FrameLayout body = block(container, 0x7f0a2f57);
+        FrameLayout history = adPage(body);
+        FrameLayout reviews = adPage(body);
+        ((View) history.getParent()).setVisibility(View.GONE);
+        assertSame(history, body.findViewById(0x7f0a0383));
+        ThemePanelContrast.settingsInsets(decor);
+        assertEquals(View.LAYER_TYPE_NONE, history.getLayerType());
+        assertEquals(View.LAYER_TYPE_HARDWARE, reviews.getLayerType());
+        ((View) history.getParent()).setVisibility(View.VISIBLE);
+        ((View) reviews.getParent()).setVisibility(View.GONE);
+        ThemePanelContrast.settingsInsets(decor);
+        assertEquals(View.LAYER_TYPE_HARDWARE, history.getLayerType());
+        ThemePanelContrast.restore(decor);
+        assertEquals(View.LAYER_TYPE_NONE, reviews.getLayerType());
+        assertEquals(View.LAYER_TYPE_NONE, history.getLayerType());
+    }
+
     @Test
     public void adHistoryUsesTheNativeHostAndOnlyStylesKnownLabels() {
         FrameLayout screen = block(profile, 0x7f0a625f);
