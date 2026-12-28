@@ -6,7 +6,7 @@ fail() { echo "SMOKE=FAIL $1" >&2; exit 1; }
 apk=$(realpath -- "$1")
 profile=stock
 if [[ $# -ge 2 ]]; then probe=$(realpath -- "$2"); profile=${3:-all}; fi
-[[ $profile == all || $profile == default || $profile == stock ]] || fail 'Expected profile all or default'
+[[ $profile == all || $profile == stock ]] || fail 'Expected profile all or stock'
 pkg=com.zhiliaoapp.musically
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK required}}
 export PATH="$sdk/cmdline-tools/latest/bin:$sdk/platform-tools:$sdk/emulator:$PATH"
@@ -40,7 +40,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 export ANDROID_AVD_HOME="$tmp/avd" ANDROID_EMULATOR_HOME="$tmp"
 mkdir -p "$ANDROID_AVD_HOME"
-image="system-images;android-${API_LEVEL:-30};${IMAGE_TAG:-google_apis};x86_64"
+image="system-images;android-${API_LEVEL:-35};${IMAGE_TAG:-google_apis};x86_64"
 name="blueit_$$"
 sdkmanager --sdk_root="$sdk" 'emulator' 'platform-tools' "$image" </dev/null >/dev/null
 printf 'no\n' | avdmanager create avd -n "$name" -k "$image" -d pixel_2 >/dev/null
@@ -74,7 +74,18 @@ device shell settings put system screen_off_timeout 1800000
 device shell svc power stayon true
 device shell input keyevent KEYCODE_WAKEUP
 device shell wm dismiss-keyguard
-timeout 240 adb -s emulator-5580 install --abi "$abi" "$apk" || fail 'APK installation failed'
+if [[ -n ${PREVIOUS_APK:-} ]]; then
+    [[ $(cert "$PREVIOUS_APK") == "$app_cert" && $(package "$PREVIOUS_APK") == "$pkg" ]] || fail 'Upgrade signature or package mismatch'
+    timeout 240 adb -s emulator-5580 install --abi "$abi" "$PREVIOUS_APK" || fail 'Previous version installation failed'
+    device shell pm list packages --show-versioncode "$pkg" | grep -F "package:$pkg versionCode:2024607030"
+    device shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | grep -F 'Status: ok'
+    device shell am force-stop "$pkg"
+    timeout 240 adb -s emulator-5580 install -r --abi "$abi" "$apk" || fail 'In-place upgrade failed'
+    device shell pm list packages --show-versioncode "$pkg" | grep -F "package:$pkg versionCode:2024804020"
+    echo 'UPGRADE=PASS 46.7.3 -> 48.4.2'
+else
+    timeout 240 adb -s emulator-5580 install --abi "$abi" "$apk" || fail 'APK installation failed'
+fi
 echo 'INSTALL=PASS'
 device shell input keyevent KEYCODE_WAKEUP
 device shell wm dismiss-keyguard
@@ -103,10 +114,7 @@ def shell(*args, optional=False, tty=False, timeout=45):
         opts = ["-tt"] if tty else []
         p = subprocess.run(["adb", "-s", "emulator-5580", "shell", *opts, *args],
                            capture_output=True, timeout=timeout, text=True, errors="replace")
-    except subprocess.TimeoutExpired as e:
-        if "instrument" in args:
-            for marker in re.findall(rb"INSTRUMENTATION_STATUS: phase=(\w+)", e.stdout or b""):
-                print("phase=" + marker.decode("ascii"))
+    except subprocess.TimeoutExpired:
         fail("ADB timeout " + args[0])
     if p.returncode and not optional:
         fail("ADB failed: " + args[0])
@@ -205,7 +213,7 @@ fields = dict(re.findall(r"^RESULT (\w+)=(.*)$", result, re.M))
 for key in ("functions", "functionChecks", "functionFailures"):
     if re.fullmatch(r"[a-zA-Z0-9_,./-]{1,1200}", fields.get(key, "")):
         print(f"{key}={fields[key]}", flush=True)
-sections = "8" if profile == "all" else "7"
+sections = "8"
 if (not re.search(r"^CODE -1$", result, re.M)
         or fields.get("probe") != "PASS" or fields.get("flags") != "27/27"
         or fields.get("functions") != "35/35" or fields.get("sections") != sections):
