@@ -222,6 +222,23 @@ public class ThemeRuntimeRegressionTest {
     }
 
     @Test
+    public void playlistNeedsTheFullStripBeforeRecoloringAnonymousLabels() {
+        FrameLayout strip = block(block(block(profile, 0x7f0a3be4), 0x7f0a19d9), 0x7f0a6dc1);
+        android.widget.TextView label = new android.widget.TextView(activity);
+        label.setTextColor(Color.BLACK);
+        block(strip, View.NO_ID).addView(label);
+        ThemePanelContrast.visible(decor);
+        assertEquals(Color.BLACK, label.getCurrentTextColor());
+        block(strip, 0x7f0a19d7);
+        ThemePanelContrast.visible(decor);
+        assertTrue(ThemePanelContrast.ownsPlane(strip));
+        assertEquals(ThemeEngine.textColor(activity), label.getCurrentTextColor());
+        ThemePanelContrast.restore(decor);
+        assertNull(strip.getBackground());
+        assertEquals(Color.BLACK, label.getCurrentTextColor());
+    }
+
+    @Test
     public void communityTargetsTheGutterAndFooterWhileLeavingThumbnailsAlone() {
         FrameLayout page = block(profile, 0x7f0a29ed);
         View gap = block(page, 0x7f0a29ec);

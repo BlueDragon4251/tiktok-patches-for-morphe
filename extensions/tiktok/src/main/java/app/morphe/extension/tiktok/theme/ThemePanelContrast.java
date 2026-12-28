@@ -111,9 +111,30 @@ final class ThemePanelContrast {
             }
             return;
         }
+        if (id == 0x7f0a3be4) { // playlist strip is outside top_widget_container
+            View container = node.findViewById(0x7f0a19d9);
+            View strip = container == null ? null : container.findViewById(0x7f0a6dc1);
+            if (onscreen(strip) && strip instanceof ViewGroup && strip.findViewById(0x7f0a19d7) != null) {
+                plane(strip);
+                playlist((ViewGroup) strip, 0);
+            }
+            return;
+        }
         if (id == 0x7f0a2d2e || id == 0x7f0a69bc) return;
         for (int i = group.getChildCount() - 1; i >= 0 && remaining > 0; i--) {
             hosts(group.getChildAt(i), depth + 1);
+        }
+    }
+
+    private void playlist(ViewGroup strip, int depth) {
+        if (depth > 3) return;
+        for (int i = 0; i < Math.min(8, strip.getChildCount()); i++) {
+            View view = strip.getChildAt(i);
+            if (view instanceof ViewGroup) playlist((ViewGroup) view, depth + 1);
+            else if (view instanceof TextView && view.getId() == View.NO_ID) ink((TextView) view, text);
+            else if (view instanceof ImageView && "TuxIconView".equals(view.getClass().getSimpleName())) {
+                icon((ImageView) view, true);
+            }
         }
     }
 
