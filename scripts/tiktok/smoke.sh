@@ -68,6 +68,8 @@ echo "ABIs=$abis"
 abi=${APK_ABI:-arm64-v8a}
 [[ ,$abis, == *,"$abi",* ]] || fail "No $abi translation"
 echo "ABI=$abi PASS"
+device shell settings put system screen_off_timeout 1800000
+device shell svc power stayon true
 device shell input keyevent KEYCODE_WAKEUP
 device shell wm dismiss-keyguard
 timeout 240 adb -s emulator-5580 install --abi "$abi" "$apk" || fail 'APK installation failed'
@@ -75,6 +77,8 @@ if [[ $profile != stock ]]; then
 timeout 90 adb -s emulator-5580 install -t "$probe" || fail 'Probe installation failed'
 fi
 echo 'INSTALL=PASS'
+device shell input keyevent KEYCODE_WAKEUP
+device shell wm dismiss-keyguard
 
 # Isolated clean AVD only. Report startup timing and exception types, never UI contents or account data.
 python3 - "$pkg" "$profile" <<'PY'
@@ -112,8 +116,16 @@ def healthy():
     return pid
 
 def focused():
-    return any("mCurrentFocus=" in line and pkg + "/" in line
-               for line in shell("dumpsys", "window").splitlines())
+    windows = shell("dumpsys", "window", "displays")
+    targets = [line.strip() for line in windows.splitlines() if "mCurrentFocus=" in line]
+    if not targets:
+        targets = [line.strip() for line in shell("dumpsys", "window").splitlines() if "mCurrentFocus=" in line]
+    if any(pkg + "/" in line for line in targets):
+        return True
+    if any("permissioncontroller" in line.lower() and "GrantPermissionsActivity" in line for line in targets):
+        # Dismiss Android permission requests on the clean test device. Never grant them.
+        shell("input", "keyevent", "KEYCODE_BACK")
+    return False
 
 def ui():
     return shell("uiautomator", "dump", "/dev/tty", optional=True, tty=True)
@@ -142,6 +154,10 @@ for _ in range(5):
     if healthy() != pid:
         fail("Unexpected restart")
 if not focused():
+    for service in (("window", "displays"), ("activity", "activities"), ("power",)):
+        for line in shell("dumpsys", *service).splitlines():
+            if any(k in line for k in ("mCurrentFocus=", "mFocusedApp=", "topResumedActivity=", "mWakefulness=")):
+                print(line.strip()[:260], flush=True)
     fail("TikTok has no focused window")
 if f'package="{pkg}"' not in ui():
     # A continuously animating feed can prevent UIAutomator from reaching idle.
@@ -161,6 +177,9 @@ result = shell("am", "instrument", "-w", "-r", "-e", "profile", profile,
                "dev.blueit.smoke/.BlueITProbe", optional=True, timeout=120)
 check_crashes()
 fields = dict(re.findall(r"^INSTRUMENTATION_RESULT: (\w+)=(.*)$", result, re.M))
+for key in ("functions", "functionChecks", "functionFailures"):
+    if re.fullmatch(r"[a-zA-Z0-9_,./-]{1,1200}", fields.get(key, "")):
+        print(f"{key}={fields[key]}", flush=True)
 sections = "8" if profile == "all" else "7"
 if (not re.search(r"^INSTRUMENTATION_CODE: -1$", result, re.M)
         or fields.get("probe") != "PASS" or fields.get("flags") != "27/27"
