@@ -110,6 +110,12 @@ jobs:
           "$BT/aapt" dump badging candidate.apk > badging.txt
           head -1 badging.txt
           grep -F "package: name='com.zhiliaoapp.musically' versionCode='${{ matrix.code }}' versionName='${{ matrix.version }}'" badging.txt
+      - name: Inspect theme attribute identities in the original APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$BT/aapt2" dump resources --no-values candidate.apk | \
+            grep -Ei 'resource 0x7f060(01c|39b) |resource 0x7f[0-9a-f]{6} (.*:)?attr/(bx|a04)$' || true
       - uses: actions/download-artifact@v5
         with:
           name: port-bundle
