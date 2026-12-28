@@ -50,7 +50,7 @@ public final class BlueITProbe {
         final Context app = entry.getApplicationContext();
         Log.i(TAG, "BOOT");
         new Handler(Looper.getMainLooper()).postDelayed(() ->
-                new Thread(() -> new BlueITProbe(app).runTests(), "BlueIT-Tests").start(), 16000);
+                new Thread(() -> new BlueITProbe(app).runTests(), "BlueIT-Tests").start(), 32000);
     }
 
     private void runOnMainSync(Runnable work) {
@@ -163,6 +163,7 @@ public final class BlueITProbe {
                     require(row != null && row.isEnabled() && row.getOnPreferenceClickListener() != null);
                     require(row.getOnPreferenceClickListener().onPreferenceClick(row));
                 });
+                mark("child_" + i);
                 inspect(() -> {
                     PreferenceFragment child = current();
                     require(hasHeading(child.getView(), title));
@@ -183,6 +184,7 @@ public final class BlueITProbe {
             // Only emit our own labels. Exception messages may contain runtime data.
             report.putString("probe", "FAIL");
             report.putString("stage", stage);
+            report.putString("failureType", detail(failure));
             if (!"functions".equals(stage)) {
                 // A failed screen must not prevent independent code checks or turn the run green.
                 try {
@@ -705,12 +707,15 @@ public final class BlueITProbe {
             Class<?> item = context.getClassLoader().loadClass(prefix + "Aweme");
             Class<?> video = context.getClassLoader().loadClass(prefix + "Video");
             Field target = video.getField("downloadNoWatermarkAddr");
-            Field variant = video.getField("h264PlayAddr");
+            Field variant = video.getDeclaredField("h264PlayAddrValue");
+            Field play = video.getDeclaredField("playAddrValue");
+            variant.setAccessible(true);
+            play.setAccessible(true);
             set("DOWNLOAD_VIDEO_SOURCE", "auto");
             for (String quality : new String[]{"highest", "720"}) {
                 Object post = item.getConstructor().newInstance();
                 Object clip = video.getConstructor().newInstance();
-                // h264PlayAddr is a VideoUrlModel, while the result slot accepts its UrlModel base.
+                // Both stream variants are VideoUrlModel instances. The result accepts the UrlModel base.
                 Object low = stream(variant, 720), high = stream(variant, 1080);
                 set("DOWNLOAD_VIDEO_QUALITY", quality);
                 boolean highest = "highest".equals(quality);
@@ -721,6 +726,19 @@ public final class BlueITProbe {
                 require(target.get(clip) == (highest ? low : high));
                 require(item.getMethod("getVideo").invoke(post) == clip);
                 require(target.get(clip) == (highest ? high : low));
+            }
+            set("DOWNLOAD_VIDEO_QUALITY", "auto");
+            for (String source : new String[]{"h264", "play"}) {
+                Object post = item.getConstructor().newInstance();
+                Object clip = video.getConstructor().newInstance();
+                Object h264 = stream(variant, 720), standard = stream(play, 1080);
+                set("DOWNLOAD_VIDEO_SOURCE", source);
+                variant.set(clip, h264);
+                play.set(clip, standard);
+                try { item.getMethod("setVideo", video).invoke(post, clip); }
+                catch (NoSuchMethodException absent) { item.getField("video").set(post, clip); }
+                require(item.getMethod("getVideo").invoke(post) == clip);
+                require(target.get(clip) == ("h264".equals(source) ? h264 : standard));
             }
         }
 

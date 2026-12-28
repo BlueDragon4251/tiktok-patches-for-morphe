@@ -198,6 +198,9 @@ shell("am", "force-stop", pkg)
 subprocess.run(["adb", "-s", "emulator-5580", "uninstall", pkg], timeout=60, check=True)
 subprocess.run(["adb", "-s", "emulator-5580", "install", "--abi", "arm64-v8a", probe],
                timeout=200, check=True)
+# Exercise only offline fixtures in the separate probe copy. No external actions or consent clicks.
+shell("cmd", "connectivity", "airplane-mode", "enable")
+shell("svc", "wifi", "disable")
 shell("logcat", "-c")
 launch("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-n", entry)
 for _ in range(75):

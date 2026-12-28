@@ -14,7 +14,7 @@ Run the [candidate workflow](../.github/workflows/tiktok_48_4_2.yml) on this bra
 
 ## What changed
 
-Feed and Following API matches account for the newer method shapes. The settings entry, gesture handlers, comment translation, clear display events, feature flag readers, sticker saves and theme selection have updated targets. The inbox theme matcher selects the older signature on 46.7.3. The 48.4.2 catalog remains marked experimental.
+Feed and Following API matches account for the newer method shapes. The settings entry, gesture handlers, comment translation, clear display events, feature flag readers, sticker saves and theme selection have updated targets. The inbox theme matcher selects the older signature on 46.7.3. The [48.4.2 media model](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52282689563) uses `h264PlayAddrValue` and `playAddrValue`. The source selector caches the slots for the installed version and retains the original field names for 46.7.3. The video fixture checks highest quality, 720p and both explicit playback sources through TikTok's `Aweme.getVideo()`. The 48.4.2 catalog remains marked experimental.
 
 ## Per-patch coverage
 
