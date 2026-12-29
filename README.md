@@ -57,7 +57,7 @@ stable Morphe extras **Change installer source** and **Disable Play Store update
 ## Install or update
 
 1. Add `https://github.com/BlueDragon4251/tiktok-patches-for-morphe` as a patch source in Morphe Manager or refresh the existing online source. For local imports, download the `.mpp` from the [latest release](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/releases/latest) and replace the old local source.
-2. Select the original global TikTok **48.4.2** or **46.7.3** single APK. Both are stable targets in 1.4.0. No experimental toggle is needed.
+2. Select the original global TikTok **48.4.2** or **46.7.3** single APK. Both are stable targets in 1.4.1. No experimental toggle is needed.
 3. Choose the patches you want. To reproduce the Galaxy A56 selection, enable all 37 BlueIT patches and **Disable Play Store updates** from Morphe.
 
 ## Acceptance fixtures

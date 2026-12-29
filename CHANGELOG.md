@@ -1,3 +1,7 @@
+## [1.4.1](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/compare/v1.4.0...v1.4.1) (2026-12-29)
+
+Theme engine fixes
+
 ## [1.4.0](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/compare/v1.2.2...v1.4.0) (2026-12-28)
 
 - All 37 BlueIT patches now support the global TikTok 48.4.2 single APK. TikTok 46.7.3 remains supported.
