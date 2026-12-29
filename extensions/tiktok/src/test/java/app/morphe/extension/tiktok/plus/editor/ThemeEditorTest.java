@@ -1,0 +1,214 @@
+package app.morphe.extension.tiktok.plus.editor;
+
+import android.app.Activity;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import org.json.JSONException;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.LooperMode;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(manifest = Config.NONE, sdk = 28, qualifiers = "w400dp-h800dp-night-mdpi")
+@LooperMode(LooperMode.Mode.PAUSED)
+public class ThemeEditorTest {
+    private ActivityController<Activity> controller;
+    private Activity activity;
+    private ViewGroup root;
+    private FrameLayout first, second;
+    private TextView title;
+    private String scope;
+    private final LinkedHashMap<String, ThemeRule> rules = new LinkedHashMap<>();
+
+    @Before public void create() {
+        controller = Robolectric.buildActivity(Activity.class).setup().visible();
+        activity = controller.get();
+        ThemeEditor.clear(activity);
+        FrameLayout screen = new FrameLayout(activity);
+        first = container(screen, 0x7f0a0201);
+        second = container(screen, 0x7f0a0202);
+        title = title(first);
+        activity.setContentView(screen);
+        root = (ViewGroup) activity.getWindow().getDecorView();
+        root.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 400, 800);
+        first.layout(0, 0, 350, 240);
+        second.layout(0, 300, 350, 540);
+        title.layout(10, 10, 310, 120);
+        scope = EditorSurface.scope(activity, root);
+    }
+
+    @After public void destroy() {
+        ThemeEditor.clear(activity);
+        controller.pause().stop().destroy();
+    }
+
+    private FrameLayout container(FrameLayout host, int id) {
+        FrameLayout row = new FrameLayout(activity);
+        row.setId(id);
+        row.setBackgroundColor(Color.BLACK);
+        host.addView(row);
+        return row;
+    }
+
+    private TextView title(FrameLayout row) {
+        TextView view = new TextView(activity);
+        view.setId(0x7f0a5257);
+        view.setTextColor(Color.BLACK);
+        view.setBackgroundColor(Color.WHITE);
+        row.addView(view);
+        return view;
+    }
+
+    private void register(View view, String fill, String ink) {
+        String key = EditorSurface.key(scope, root, view);
+        rules.put(key, new ThemeRule(key, fill, ink, 100, 14));
+        EditorSurface.index(rules);
+    }
+
+    @Test public void keysAreScopedAndContainNoViewContent() throws Exception {
+        title.setText("personal comment");
+        title.setContentDescription("sensitive description");
+        title.setTag("custom tag");
+        register(title, "#011122", "auto");
+        String data = ThemeRule.encode(rules);
+        assertFalse(data.contains("personal"));
+        assertFalse(data.contains("sensitive"));
+        assertFalse(data.contains("custom tag"));
+        assertTrue(data.contains("7f0a5257"));
+        LinkedHashMap<String, ThemeRule> loaded = ThemeRule.decode(data);
+        assertEquals(1, loaded.size());
+        title.setText("some other content");
+        assertTrue(loaded.containsKey(EditorSurface.key(scope, root, title)));
+        assertFalse(loaded.containsKey(EditorSurface.key(scope.replace("/screen", "/dialog"), root, title)));
+        assertFalse(loaded.containsKey(EditorSurface.key(scope, root, title(second))));
+    }
+
+    @Test public void appliesToMatchingPathOnlyAndRestoresWithoutLosingPadding() {
+        TextView other = title(second);
+        title.setPadding(3, 5, 6, 9);
+        Drawable original = title.getBackground();
+        ColorStateList nativeText = title.getTextColors();
+        ColorStateList tint = ColorStateList.valueOf(Color.WHITE);
+        title.setBackgroundTintList(tint);
+        register(title, "#061320", "auto");
+        EditorSurface.apply(activity, root, rules);
+        assertEquals(Color.WHITE, title.getCurrentTextColor());
+        assertNull(title.getBackgroundTintList());
+        Drawable custom = title.getBackground();
+        assertTrue(custom instanceof GradientDrawable);
+        assertEquals(14f, ((GradientDrawable) custom).getCornerRadius(), 0.1f);
+        assertEquals(Color.BLACK, other.getCurrentTextColor());
+        assertTrue(other.getBackground() instanceof ColorDrawable);
+        EditorSurface.apply(activity, root, rules);
+        assertSame(custom, title.getBackground());
+        ThemeEditor.disable();
+        assertSame(original, title.getBackground());
+        assertSame(nativeText, title.getTextColors());
+        assertEquals(Color.WHITE, title.getBackgroundTintList().getDefaultColor());
+        assertEquals(3, title.getPaddingLeft());
+        assertEquals(9, title.getPaddingBottom());
+    }
+
+    @Test public void rebindingAndRecyclingPreserveTheLatestNativeStyle() {
+        register(title, "#232323", "#F8F8F8");
+        EditorSurface.apply(activity, root, rules);
+        title.setTextColor(Color.MAGENTA);
+        ColorDrawable nativeBackground = new ColorDrawable(Color.YELLOW);
+        title.setBackground(nativeBackground);
+        EditorSurface.apply(activity, root, rules);
+        assertEquals(0xfff8f8f8, title.getCurrentTextColor());
+        first.removeView(title);
+        assertSame(nativeBackground, title.getBackground());
+        assertEquals(Color.MAGENTA, title.getCurrentTextColor());
+        second.addView(title);
+        EditorSurface.apply(activity, root, rules);
+        assertEquals(Color.MAGENTA, title.getCurrentTextColor());
+    }
+
+    @Test public void partialOverridesAndLateNativeChangesAreNotOverwrittenOnReset() {
+        Drawable original = title.getBackground();
+        register(title, "", "#CC00FF");
+        EditorSurface.apply(activity, root, rules);
+        assertSame(original, title.getBackground());
+        assertEquals(0xffcc00ff, title.getCurrentTextColor());
+        title.setTextColor(Color.GREEN);
+        EditorSurface.restore();
+        assertEquals(Color.GREEN, title.getCurrentTextColor());
+        register(title, "#101010", "");
+        EditorSurface.apply(activity, root, rules);
+        assertEquals(Color.GREEN, title.getCurrentTextColor());
+        Drawable replacement = new ColorDrawable(Color.YELLOW);
+        title.setBackground(replacement);
+        EditorSurface.restore();
+        assertSame(replacement, title.getBackground());
+    }
+
+    @Test public void manualAndAutomaticContrastHandleAlpha() {
+        String key = EditorSurface.key(scope, root, title);
+        ThemeRule rule = new ThemeRule(key, "#000000", "auto", 50, 0);
+        assertEquals(128, Color.alpha(rule.background()));
+        assertEquals(0xff7f7f7f, ThemeRule.over(rule.background(), Color.WHITE));
+        assertEquals(Color.WHITE, rule.ink(0xff062031));
+        assertEquals(Color.BLACK, rule.ink(0xffdfffff));
+        assertEquals(21.0, ThemeRule.ratio(Color.WHITE, Color.BLACK), 0.001);
+        assertEquals(Color.CYAN, new ThemeRule(key, "", "#00ffff", 100, 12).ink(Color.WHITE));
+    }
+
+    @Test public void pickUsesVisibleLayersAndNeverClicksTheTarget() {
+        final boolean[] clicked = {false};
+        title.setOnClickListener(v -> clicked[0] = true);
+        int[] point = new int[2];
+        title.getLocationOnScreen(point);
+        ArrayList<EditorSurface.Hit> hits = EditorSurface.pick(activity, root, point[0] + 30, point[1] + 10);
+        assertTrue(hits.size() >= 2);
+        assertSame(title, hits.get(0).view);
+        assertSame(first, hits.get(1).view);
+        assertFalse(clicked[0]);
+        title.setVisibility(View.GONE);
+        assertNull(EditorSurface.key(scope, root, title));
+        EditText input = new EditText(activity);
+        input.setId(0x7f0a1010);
+        first.addView(input);
+        assertNull(EditorSurface.key(scope, root, input));
+        assertNull(EditorSurface.key(scope, root, root));
+    }
+
+    @Test public void untrustedImportsAreBoundedAndAtomic() throws Exception {
+        register(title, "#011122", "auto");
+        String good = ThemeRule.encode(rules);
+        assertEquals(1, ThemeRule.decode(good).size());
+        String entry = good.substring(good.indexOf('[') + 1, good.lastIndexOf(']'));
+        for (String invalid : new String[]{good + " trailing", good.replace("011122", "bad"),
+                good.replace("\"opacity\":100", "\"opacity\":101"),
+                good.replace("\"radius\":14", "\"radius\":\"14\""),
+                good.replace("\"target\"", "\"extra\":0,\"target\""),
+                good.replace(entry, entry + "," + entry),
+                good.replace("7f0a5257", "bad"), good.replace("blueitTheme", "unsupported"),
+                "[[[[[]]]]]", new String(new char[ThemeRule.MAX_LENGTH + 1])}) {
+            assertThrows(JSONException.class, () -> ThemeRule.decode(invalid));
+        }
+        assertEquals(good, ThemeRule.encode(rules));
+    }
+}

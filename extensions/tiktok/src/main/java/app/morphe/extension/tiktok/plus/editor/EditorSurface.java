@@ -1,0 +1,286 @@
+package app.morphe.extension.tiktok.plus.editor;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.util.SparseBooleanArray;
+import android.view.SurfaceView;
+import android.view.TextureView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.webkit.WebView;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+
+import app.morphe.extension.tiktok.theme.ThemeEngine;
+
+/** Scoped native View overrides. No content matching or replacement of touch listeners. */
+final class EditorSurface {
+    private static final int MAX_VISITS = 2400, MAX_DEPTH = 72;
+    private static final WeakHashMap<View, Saved> APPLIED = new WeakHashMap<>();
+    private static final Set<String> ANONYMOUS = new HashSet<>();
+    private static final SparseBooleanArray IDS = new SparseBooleanArray();
+    private static final Set<String> SCOPES = new HashSet<>();
+
+    private static final View.OnAttachStateChangeListener DETACH = new View.OnAttachStateChangeListener() {
+        @Override public void onViewAttachedToWindow(View view) {}
+        @Override public void onViewDetachedFromWindow(View view) { release(view); }
+    };
+
+    static void index(Map<String, ThemeRule> rules) {
+        restore();
+        ANONYMOUS.clear();
+        IDS.clear();
+        SCOPES.clear();
+        for (String key : rules.keySet()) {
+            String[] path = key.split("/");
+            SCOPES.add(path[0] + "/" + path[1]);
+            int split = path[2].indexOf('@');
+            if (path[2].startsWith("~")) ANONYMOUS.add(path[2].substring(split + 1));
+            else IDS.put(Integer.parseInt(path[2].substring(0, split), 16), true);
+        }
+    }
+
+    static boolean owned(Activity activity, View root) {
+        if (root == null || !root.isAttachedToWindow() || !root.isShown() || activity.isFinishing()
+                || activity.isDestroyed() || root != root.getRootView()) return false;
+        View main = activity.getWindow().getDecorView();
+        if (root == main) return true;
+        if (root.getApplicationWindowToken() != null
+                && root.getApplicationWindowToken().equals(main.getApplicationWindowToken())) return true;
+        Context c = root.getContext();
+        for (int i = 0; i < 12 && c instanceof ContextWrapper; i++) {
+            if (c == activity) return true;
+            c = ((ContextWrapper) c).getBaseContext();
+        }
+        return false;
+    }
+
+    static String scope(Activity a, View root) {
+        return a.getClass().getName() + (a.getWindow().getDecorView() == root ? "/screen" : "/dialog");
+    }
+
+    private static boolean skip(View v) {
+        return v instanceof EditText || v instanceof WebView || v instanceof SurfaceView
+                || v instanceof TextureView || v instanceof ImageView
+                || v.getClass().getName().startsWith("app.morphe.extension.")
+                || v.getVisibility() != View.VISIBLE || v.getAlpha() == 0f;
+    }
+
+    // Numeric app IDs are part of the target APK. Generated View IDs and Android framework IDs
+    // are not anchors. Anonymous wrappers are only eligible beneath an app resource.
+    private static boolean appId(View v) {
+        return (v.getId() >>> 24) == 0x7f;
+    }
+
+    static String key(String scope, View root, View v) {
+        if (v == root || skip(v)) return null;
+        StringBuilder out = new StringBuilder(scope);
+        boolean anchored = false;
+        for (int i = 0; i < 12 && v != root; i++) {
+            ViewParent parent = v.getParent();
+            if (!(parent instanceof ViewGroup)) return null;
+            ViewGroup group = (ViewGroup) parent;
+            out.append('/');
+            if (appId(v)) {
+                out.append(Integer.toHexString(v.getId()));
+                anchored = true;
+            } else {
+                // All recycled items of the same layout share a rule regardless of scroll position.
+                String parentType = group.getClass().getName();
+                boolean row = parentType.contains("RecyclerView") || group instanceof android.widget.AdapterView;
+                out.append('~').append(row ? 0 : group.indexOfChild(v));
+            }
+            out.append('@').append(v.getClass().getName());
+            v = group;
+        }
+        if (!anchored || out.length() > 900) return null;
+        return out.toString();
+    }
+
+    static final class Hit {
+        final View view;
+        final String key;
+        final Rect bounds;
+
+        Hit(View view, String key, Rect bounds) {
+            this.view = view;
+            this.key = key;
+            this.bounds = bounds;
+        }
+    }
+
+    static ArrayList<Hit> pick(Activity activity, View root, int screenX, int screenY) {
+        int[] origin = new int[2];
+        root.getLocationOnScreen(origin);
+        ArrayList<Hit> hits = new ArrayList<>();
+        visitPoint(scope(activity, root), root, root, screenX, screenY, origin, hits, 0, new int[1]);
+        return hits;
+    }
+
+    // Inspect only the branch beneath the tap. A selection can be moved to a parent
+    // to change the surface behind a label without tinting its siblings.
+    private static boolean visitPoint(String scope, View root, View node, int x, int y, int[] origin,
+                                      ArrayList<Hit> hits, int depth, int[] budget) {
+        if (depth > MAX_DEPTH || ++budget[0] > MAX_VISITS || skip(node)) return false;
+        Rect bounds = new Rect();
+        if (!node.getGlobalVisibleRect(bounds)) return false;
+        bounds.offset(origin[0], origin[1]);
+        if (!bounds.contains(x, y)) return false;
+        if (node instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) node;
+            for (int i = group.getChildCount() - 1; i >= 0 && budget[0] < MAX_VISITS; i--) {
+                if (visitPoint(scope, root, group.getChildAt(i), x, y, origin, hits, depth + 1, budget)) break;
+            }
+        }
+        String id = key(scope, root, node);
+        if (ThemeRule.validKey(id)) hits.add(new Hit(node, id, bounds));
+        return !hits.isEmpty();
+    }
+
+    static void apply(Activity activity, View root, Map<String, ThemeRule> rules) {
+        if (rules.isEmpty() || !owned(activity, root)) return;
+        String scope = scope(activity, root);
+        if (SCOPES.contains(scope)) scan(scope, root, root, rules, 0, new int[1]);
+    }
+
+    private static void scan(String scope, View root, View v, Map<String, ThemeRule> rules,
+                             int depth, int[] budget) {
+        if (++budget[0] > MAX_VISITS || depth > MAX_DEPTH || skip(v)) return;
+        if (v != root && (IDS.get(v.getId())
+                || (!appId(v) && ANONYMOUS.contains(v.getClass().getName())) || APPLIED.containsKey(v))) {
+            String key = key(scope, root, v);
+            ThemeRule rule = key == null ? null : rules.get(key);
+            Saved saved = APPLIED.get(v);
+            if (rule == null || (saved != null && !saved.key.equals(key))) {
+                if (saved != null) release(v);
+                saved = null;
+            }
+            if (rule != null) {
+                if (saved == null) {
+                    saved = new Saved(key);
+                    APPLIED.put(v, saved);
+                    v.addOnAttachStateChangeListener(DETACH);
+                }
+                try { saved.apply(v, rule); } catch (RuntimeException | LinkageError failure) { release(v); }
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) v;
+            for (int i = 0; i < group.getChildCount() && budget[0] < MAX_VISITS; i++)
+                scan(scope, root, group.getChildAt(i), rules, depth + 1, budget);
+        }
+    }
+
+    static void restore() {
+        for (View v : new ArrayList<>(APPLIED.keySet())) if (v != null) release(v);
+    }
+
+    private static void release(View v) {
+        Saved old = APPLIED.remove(v);
+        if (old == null) return;
+        v.removeOnAttachStateChangeListener(DETACH);
+        try { old.restore(v); } catch (RuntimeException | LinkageError ignored) { }
+    }
+
+    static int behind(View v, boolean includeSelf) {
+        View cursor = includeSelf ? v : parent(v);
+        int[] layers = new int[12];
+        int n = 0;
+        while (cursor != null && n < layers.length) {
+            Drawable background = cursor.getBackground();
+            ColorStateList tint = cursor.getBackgroundTintList();
+            Saved style = APPLIED.get(cursor);
+            if (tint != null && background != null) {
+                layers[n++] = tint.getColorForState(cursor.getDrawableState(), tint.getDefaultColor());
+            } else if (background instanceof ColorDrawable) {
+                layers[n++] = ((ColorDrawable) background).getColor();
+            } else if (style != null && style.fill != null && background == style.fill) {
+                layers[n++] = style.color;
+            }
+            if (n > 0 && Color.alpha(layers[n - 1]) == 255) break;
+            cursor = parent(cursor);
+        }
+        int base = n > 0 && Color.alpha(layers[n - 1]) == 255
+                ? layers[--n] : ThemeEngine.backgroundColor(v.getContext()) | Color.BLACK;
+        while (n > 0) base = ThemeRule.over(layers[--n], base);
+        return base;
+    }
+
+    private static View parent(View v) {
+        return v.getParent() instanceof View ? (View) v.getParent() : null;
+    }
+
+    static GradientDrawable background(int color, int radius, View view) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(radius * view.getResources().getDisplayMetrics().density);
+        return shape;
+    }
+
+    // Only restore properties we still own. A native rebind can replace either half independently.
+    private static final class Saved {
+        final String key;
+        Drawable nativeFill;
+        ColorStateList nativeTint, nativeInk, ink;
+        GradientDrawable fill;
+        int color;
+
+        Saved(String key) { this.key = key; }
+
+        void apply(View view, ThemeRule rule) {
+            if (!rule.fill.isEmpty() && (fill == null || view.getBackground() != fill
+                    || view.getBackgroundTintList() != null)) {
+                if (fill == null || view.getBackground() != fill) {
+                    nativeFill = view.getBackground();
+                    nativeTint = view.getBackgroundTintList();
+                } else nativeTint = view.getBackgroundTintList();
+                color = rule.background();
+                fill = background(color, rule.radius, view);
+                swap(view, fill, null);
+            }
+            if (!rule.text.isEmpty() && view instanceof TextView) {
+                TextView label = (TextView) view;
+                int wanted = rule.ink("auto".equals(rule.text) ? behind(view, true) : Color.BLACK);
+                if (label.getTextColors() != ink || ink == null || ink.getDefaultColor() != wanted) {
+                    if (label.getTextColors() != ink) nativeInk = label.getTextColors();
+                    label.setTextColor(ink = ColorStateList.valueOf(wanted));
+                }
+            }
+        }
+
+        void restore(View view) {
+            if (fill != null && view.getBackground() == fill) {
+                ColorStateList tint = view.getBackgroundTintList();
+                swap(view, nativeFill, tint != null ? tint : nativeTint);
+            }
+            if (ink != null && ((TextView) view).getTextColors() == ink && nativeInk != null) {
+                ((TextView) view).setTextColor(nativeInk);
+            }
+        }
+
+        private static void swap(View view, Drawable fill, ColorStateList tint) {
+            int l = view.getPaddingLeft(), t = view.getPaddingTop();
+            int r = view.getPaddingRight(), b = view.getPaddingBottom();
+            if (view.getBackgroundTintList() != null) view.setBackgroundTintList(null);
+            view.setBackground(fill);
+            if (tint != null) view.setBackgroundTintList(tint);
+            if (view.getPaddingLeft() != l || view.getPaddingRight() != r
+                    || view.getPaddingTop() != t || view.getPaddingBottom() != b) view.setPadding(l, t, r, b);
+        }
+    }
+}
