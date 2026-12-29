@@ -433,7 +433,8 @@ final class ThemePanelContrast {
     // same ID also labels the author, so resolve it from the seek bar upwards.
     private View detailPlayer(View root) {
         View seek = root.findViewById(0x7f0a71f8); // xp8
-        if (seek == null || part(seek, "video_seek_bar") == null) return null;
+        if (seek == null || (seek.findViewById(0x7f0a993f) == null
+                && part(seek, "video_seek_bar") == null)) return null;
         View player = seek;
         for (int i = 0; i < 3 && player.getParent() instanceof ViewGroup; i++) {
             player = (View) player.getParent();
@@ -448,8 +449,14 @@ final class ThemePanelContrast {
         if (profile != null) return profile;
         if (!onscreen(seek) || !onscreen(player) || bounds.width() < root.getWidth() * .85f) return null;
         if (!(feed instanceof ViewGroup) || !onscreen(feed) || !onscreen(footer)) return null;
-        View bottom = part(part(part(footer, "wvs"), "sn9"), "hdd");
-        View strip = part(bottom, "ev1");
+        // A56 48.4.2 binds the collapsed comment editor deep inside ev_.
+        // Resolve its own row even when resource-name lookup is unavailable.
+        View wrap = detailSlot(footer, 0x7f0a6d92); // wvs
+        View row = detailSlot(wrap, 0x7f0a56f2); // sn9
+        View bottom = detailSlot(row, 0x7f0a1ab4); // hdd
+        if (bottom == null) bottom = part(part(part(footer, "wvs"), "sn9"), "hdd");
+        View strip = detailSlot(bottom, 0x7f0a0dba);
+        if (strip == null) strip = part(bottom, "ev1");
         View box = strip == null ? null : strip.findViewById(0x7f0a184c);
         View field = box == null ? null : box.findViewById(0x7f0a184e);
         View top = detailSlot(player, 0x7f0a2f67); // l9l
@@ -467,12 +474,19 @@ final class ThemePanelContrast {
             View lens = part(query, "oim");
             if (lens instanceof ImageView) icon((ImageView) lens, true, Color.WHITE);
         }
-        if (field instanceof TextView && onscreen(field) && field.getParent() == box) {
+        if (onscreen(field) && field.getParent() == box && onscreen(strip)) {
+            // The footer covers the entire video. Only the short input strip may be opaque.
             View fill = box.findViewById(0x7f0a4329); // oyb, preserve rounded corners
+            if (fill != null && fill.getParent() == box && strip.getHeight() > 0
+                    && strip.getHeight() <= player.getHeight() / 8
+                    && strip.getWidth() >= player.getWidth() * .85f) plane(strip);
             if (fill != null) tintBacking(fill, surface | Color.BLACK);
-            tintBacking(field, surface | Color.BLACK);
-            editor((TextView) field);
-            View tools = part(strip, "mp1");
+            if (field instanceof TextView) {
+                tintBacking(field, surface | Color.BLACK);
+                editor((TextView) field);
+            }
+            View tools = box.findViewById(0x7f0a3720); // mp1
+            if (tools == null) tools = part(strip, "mp1");
             if (onscreen(tools)) {
                 symbol(tools, 0x7f0a3f88, text); // o_8
                 symbol(tools, 0x7f0a3ec0, text); // o4t

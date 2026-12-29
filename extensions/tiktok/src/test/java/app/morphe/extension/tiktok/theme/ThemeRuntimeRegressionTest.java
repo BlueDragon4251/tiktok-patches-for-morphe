@@ -255,6 +255,32 @@ public class ThemeRuntimeRegressionTest {
     }
 
     @Test
+    public void searchPlayerUsesTheMeasuredCollapsedBarWithoutResourceNameLookup() {
+        FrameLayout player = block(profile, 0x7f0a6dd0);
+        player.layout(0, 0, 400, 700);
+        FrameLayout feed = block(player, 0x7f0a69fc);
+        FrameLayout footer = block(player, 0x7f0a0dae);
+        FrameLayout strip = block(block(block(block(footer, 0x7f0a6d92), 0x7f0a56f2), 0x7f0a1ab4), 0x7f0a0dba);
+        strip.layout(0, 0, 350, 50);
+        FrameLayout box = block(block(block(strip, 0x7f0a4223), 0x7f0a1833), 0x7f0a184c);
+        block(box, 0x7f0a4329);
+        android.widget.EditText field = commentInput(box);
+        android.widget.ImageView picture = contrastImage(block(box, 0x7f0a3720), 0x7f0a3f88);
+        block(block(block(player, 0x7f0a71f8), View.NO_ID), 0x7f0a993f);
+        ThemePanelContrast.visible(decor);
+        assertTrue(ThemePanelContrast.ownsPlane(strip));
+        assertEquals(ThemeEngine.secondaryTextColor(activity), field.getCurrentHintTextColor());
+        assertEquals(ThemeEngine.textColor(activity), picture.getImageTintList().getDefaultColor());
+        assertNull(footer.getBackground());
+        assertNull(feed.getBackground());
+        ThemeStateStore.saveUserPreset(activity, "default");
+        ThemePanelContrast.visible(decor);
+        assertNull(strip.getBackground());
+        assertEquals(Color.DKGRAY, field.getCurrentHintTextColor());
+        assertNull(picture.getColorFilter());
+    }
+
+    @Test
     public void foregroundPublicProfileWinsOverARetainedPlayerWithoutTouchingTheGrid() throws Exception {
         Field cache = ThemePanelContrast.class.getDeclaredField("NAMES");
         cache.setAccessible(true);
