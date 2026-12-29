@@ -312,6 +312,35 @@ public class ThemeEditorTest {
         assertSame(host, EditorSurface.pick(activity, root, x, y).get(0).view);
     }
 
+    @Test public void fullHeightSearchFooterOnlyYieldsAboveItsVisibleInputRow() {
+        TextView creator = title(first);
+        creator.setId(0x7f0a5258);
+        creator.layout(10, 125, 310, 210);
+        FrameLayout host = container(first, 0x7f0a0dae);
+        host.setWillNotDraw(true);
+        host.layout(0, 0, 350, 240);
+        android.widget.RelativeLayout wrap = new android.widget.RelativeLayout(activity);
+        wrap.setId(0x7f0a6d92);
+        wrap.setWillNotDraw(true);
+        host.addView(wrap);
+        wrap.layout(0, 0, 350, 240);
+        FrameLayout row = new FrameLayout(activity);
+        row.setId(0x7f0a56f2);
+        wrap.addView(row);
+        row.layout(0, 216, 350, 240);
+        int[] p = new int[2];
+        first.getLocationOnScreen(p);
+        int x = p[0] + 30;
+        assertSame(title, EditorSurface.pick(activity, root, x, p[1] + 30).get(0).view);
+        assertSame(creator, EditorSurface.pick(activity, root, x, p[1] + 160).get(0).view);
+        assertSame(row, EditorSurface.pick(activity, root, x, p[1] + 220).get(0).view);
+        wrap.setClickable(true);
+        assertSame(wrap, EditorSurface.pick(activity, root, x, p[1] + 30).get(0).view);
+        wrap.setClickable(false);
+        row.layout(0, 100, 350, 240);
+        assertSame(wrap, EditorSurface.pick(activity, root, x, p[1] + 30).get(0).view);
+    }
+
     @Test public void namedEmptyPlayerLayerDoesNotInterceptSearchAndCreatorLabels() {
         TextView creator = title(first);
         creator.setId(0x7f0a5258);

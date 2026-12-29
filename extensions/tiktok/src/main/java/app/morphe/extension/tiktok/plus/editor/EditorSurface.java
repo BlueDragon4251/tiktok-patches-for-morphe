@@ -151,14 +151,33 @@ public final class EditorSurface {
         return true;
     }
 
+    // In the search player the footer spans the screen, but its sn9 row only
+    // occupies the bottom edge. Never look through a visible control in that row.
+    private static boolean outsidePlayerRow(View view, int x, int y, int[] origin) {
+        if (view.getClass() != android.widget.RelativeLayout.class || view.getId() != 0x7f0a6d92
+                || !(view.getParent() instanceof ViewGroup)
+                || ((ViewGroup) view.getParent()).getId() != 0x7f0a0dae) return false;
+        ViewGroup footer = (ViewGroup) view;
+        Rect area = new Rect();
+        boolean found = false;
+        for (int i = 0; i < footer.getChildCount(); i++) {
+            View child = footer.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE || !child.getGlobalVisibleRect(area)) continue;
+            if (child.getId() != 0x7f0a56f2 || found || area.height() > footer.getHeight() / 8
+                    || area.contains(x - origin[0], y - origin[1])) return false;
+            found = true;
+        }
+        return found;
+    }
+
     // Keep the empty player FrameLayout (cud) and dormant feed hosts as a
     // fallback. Never prefer a sibling behind a painted or interactive path.
-    private static boolean emptyCover(ArrayList<Hit> branch, Rect parent) {
+    private static boolean emptyCover(ArrayList<Hit> branch, Rect parent, int x, int y, int[] origin) {
         Hit first = branch.get(0);
         if (first.bounds.width() < parent.width() * .9f
                 || first.bounds.height() < parent.height() * .9f) return false;
         if (appId(first.view) && first.view.getClass() != android.widget.FrameLayout.class
-                && !dormantFeedHost(first.view)) return false;
+                && !dormantFeedHost(first.view) && !outsidePlayerRow(first.view, x, y, origin)) return false;
         for (Hit hit : branch) {
             View v = hit.view;
             if (!(v instanceof ViewGroup) || v.isClickable() || v.isLongClickable()
@@ -184,7 +203,7 @@ public final class EditorSurface {
             ArrayList<Hit> fallback = null;
             for (int i = group.getChildCount() - 1; i >= 0 && budget[0] < MAX_VISITS; i--) {
                 if (!visitPoint(scope, root, group.getChildAt(i), x, y, origin, hits, depth + 1, budget)) continue;
-                if ((i == 0 && fallback == null) || !emptyCover(hits, bounds)) break;
+                if ((i == 0 && fallback == null) || !emptyCover(hits, bounds, x, y, origin)) break;
                 if (fallback == null) fallback = new ArrayList<>(hits);
                 hits.clear();
             }
