@@ -422,6 +422,62 @@ public class ThemeEditorTest {
         assertSame(mask, EditorSurface.pick(activity, root, x, y).get(0).view);
     }
 
+    @Test public void searchStatusOnlyYieldsToTheVisiblePlayerByline() {
+        first.setId(0x7f0a4b01); // qem
+        FrameLayout pager = container(first, 0x7f0a9b12);
+        pager.layout(0, 0, 350, 240);
+        FrameLayout cell = container(pager, 0x7f0a9a4f);
+        cell.layout(0, 0, 350, 225);
+        FrameLayout widgets = container(cell, 0x7f0a9cf2);
+        widgets.layout(0, 0, 350, 225);
+        FrameLayout row = container(widgets, 0x7f0a6dd0);
+        row.layout(10, 190, 245, 210);
+        TextView creator = title(row);
+        creator.setId(0x7f0a8605);
+        creator.layout(0, 0, 90, 20);
+        TextView date = title(row);
+        date.setId(0x7f0a9133);
+        date.layout(95, 0, 220, 20);
+        android.widget.LinearLayout intervening = feedHost(0x7f0a2113);
+        android.widget.LinearLayout status = new android.widget.LinearLayout(activity);
+        status.setId(0x7f0a8baf);
+        first.addView(status);
+        status.setWillNotDraw(true);
+        // A56 status bounds 315..1882 within a 2205 px player, not full height.
+        status.layout(0, 34, 350, 205);
+        int[] p = new int[2];
+        first.getLocationOnScreen(p);
+        int x = p[0] + 50, y = p[1] + 195;
+        ArrayList<EditorSurface.Hit> hits = EditorSurface.pick(activity, root, x, y);
+        assertSame(creator, hits.get(0).view);
+        assertSame(row, hits.get(1).view);
+        assertSame(pager, hits.get(4).view);
+        assertSame(first, hits.get(5).view);
+        assertSame(date, EditorSurface.pick(activity, root, p[0] + 174, y).get(0).view);
+        // The lower edge of the same byline can extend below the status layer.
+        assertSame(creator, EditorSurface.pick(activity, root, x, p[1] + 208).get(0).view);
+        assertSame(status, EditorSurface.pick(activity, root, x, p[1] + 130).get(0).view);
+
+        cell.setVisibility(View.INVISIBLE);
+        assertSame(status, EditorSurface.pick(activity, root, x, y).get(0).view);
+        cell.setVisibility(View.VISIBLE);
+        pager.setId(0x7f0a0101);
+        assertSame(status, EditorSurface.pick(activity, root, x, y).get(0).view);
+        pager.setId(0x7f0a9b12);
+        intervening.setClickable(true);
+        assertSame(status, EditorSurface.pick(activity, root, x, y).get(0).view);
+        intervening.setClickable(false);
+        android.widget.ImageView spinner = new android.widget.ImageView(activity);
+        status.addView(spinner);
+        assertSame(status, EditorSurface.pick(activity, root, x, y).get(0).view);
+        spinner.setVisibility(View.GONE);
+        status.setClickable(true);
+        assertSame(status, EditorSurface.pick(activity, root, x, y).get(0).view);
+        status.setClickable(false);
+        status.setBackgroundColor(Color.BLACK);
+        assertSame(status, EditorSurface.pick(activity, root, x, y).get(0).view);
+    }
+
     private android.widget.LinearLayout feedHost(int id) {
         android.widget.LinearLayout layer = new android.widget.LinearLayout(activity);
         layer.setId(id);

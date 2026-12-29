@@ -210,6 +210,90 @@ public final class CommentGuardTest {
         assertEquals(View.INVISIBLE, alias.getVisibility());
     }
 
+    @Test public void searchOverlayCanOverlapTheTopOfTheCountWithoutHidingTheAlias() {
+        panel.setVisibility(View.GONE);
+        FrameLayout sheet = (FrameLayout) collapsed.getParent();
+        FrameLayout column = group(sheet, "qb_");
+        View search = group(column, "h2i");
+        FrameLayout header = group(column, "h0e");
+        View title = add(header, "yl4", new android.widget.TextView(activity));
+        View sort = add(header, "n7u", new Button(activity));
+        View pager = group(column, "h0g");
+        FrameLayout overlay = group(sheet, "gwm");
+        View action = add(overlay, "action", new Button(activity));
+        // A56 search action ends at 101, its overlay at 135, and the title
+        // spans 101..216 physical pixels. Scale to the test's mdpi host.
+        position(search, 0, 0, 253, 36);
+        position(header, 0, 36, 300, 41);
+        position(title, 90, 0, 91, 41);
+        position(sort, 183, 3, 27, 35);
+        position(pager, 0, 77, 300, 103);
+        position(collapsed, 0, 180, 300, 58);
+        position(overlay, 0, 0, 300, 48);
+        position(action, 0, 0, 300, 48);
+        layoutRoot();
+        GuardBadge alias = badge(scan(), GuardBadge.IDENTITY);
+        assertNotNull(alias);
+        layoutRoot();
+        alias.onPreDraw();
+        assertEquals(View.VISIBLE, alias.getVisibility());
+        assertTrue(alias.getY() >= 48 && alias.getY() + alias.getHeight() <= 77);
+        assertTrue(alias.getX() + alias.getWidth() < 90);
+
+        position(overlay, 0, 0, 300, 71);
+        position(action, 0, 0, 300, 71);
+        layoutRoot();
+        alias.onPreDraw();
+        assertEquals(View.INVISIBLE, alias.getVisibility());
+    }
+
+    @Test public void nestedSearchSheetWinsOverRetainedFeedAfterKeyboardCloses() {
+        FrameLayout feed = group(root, "x36");
+        FrameLayout old = (FrameLayout) collapsed.getParent();
+        root.removeView(old);
+        group(feed, "gz4").addView(old, new FrameLayout.LayoutParams(300, 240));
+        group(group(old, "qb_"), "h0g");
+        FrameLayout detail = group(feed, "x36");
+        FrameLayout overlay = group(detail, "gz4");
+        group(overlay, "ku8").setVisibility(View.GONE);
+        FrameLayout sheet = group(group(group(group(overlay, "hdd"), "wxg"), "rvm"), "ku8");
+        FrameLayout column = group(sheet, "qb_");
+        FrameLayout header = group(column, "h0e");
+        View count = add(header, "yl4", new android.widget.TextView(activity));
+        View pager = group(column, "h0g");
+        View input = group(group(group(pager, "ku8"), "qb_"), "kah");
+        position(header, 0, 36, 300, 41);
+        position(count, 94, 0, 86, 41);
+        position(pager, 0, 77, 300, 163);
+        position(input, 0, 105, 300, 58);
+        layoutRoot();
+        assertSame(old, root.findViewById(ids.get("ku8")));
+        assertSame(panel, badge(scan(), GuardBadge.IDENTITY).target);
+        panel.setVisibility(View.GONE);
+        GuardBadge alias = badge(scan(), GuardBadge.IDENTITY);
+        assertNotNull(alias);
+        assertSame(input, alias.target);
+        layoutRoot();
+        alias.onPreDraw();
+        assertEquals(View.VISIBLE, alias.getVisibility());
+        assertTrue(alias.getY() >= 36 && alias.getY() + alias.getHeight() <= 77);
+
+        input.setVisibility(View.GONE);
+        Button rowAction = add((FrameLayout) pager, "rowAction", new Button(activity));
+        rowAction.setText("Post comment");
+        rowAction.setClickable(true);
+        layoutRoot();
+        SocialTools.Session collapsedSearch = scan();
+        assertNull(badge(collapsedSearch, GuardBadge.CONFIRM));
+        alias = badge(collapsedSearch, GuardBadge.IDENTITY);
+        assertNotNull(alias);
+        assertSame(pager, alias.target);
+        layoutRoot();
+        alias.onPreDraw();
+        assertEquals(View.VISIBLE, alias.getVisibility());
+        assertTrue(alias.getY() >= 36 && alias.getY() + alias.getHeight() <= pager.getTop());
+    }
+
     @Test public void missingHeaderNeverPlacesAnAliasOverTheListOrRemovesConfirmation() {
         panel.setVisibility(View.GONE);
         Button action = add(collapsed, "comment_action", new Button(activity));

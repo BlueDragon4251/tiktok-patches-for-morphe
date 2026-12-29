@@ -196,15 +196,22 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
         subtract(trailing, part, pad);
     }
 
-    private static void subtract(Rect free, Rect used, int pad) {
+    private void subtract(Rect free, Rect used, int pad) {
         if (!Rect.intersects(free, used)) return;
+        // The A56 search action row and its overlay can extend a few pixels
+        // into the title row. Keep the space underneath when the *entire*
+        // alias fits there, never extending into the comment list below.
+        if (used.top <= free.top && free.bottom - used.bottom >= pad + (int) (18 * dp)) {
+            free.top = used.bottom + pad;
+            return;
+        }
         if (used.left - free.left >= free.right - used.right) free.right = used.left - pad;
         else free.left = used.right + pad;
     }
 
     private boolean headerGap() {
         if (!commentBar.isShown() || commentBar.getRootView() != getRootView()
-                || !commentBar.getGlobalVisibleRect(gap) || gap.bottom >= clip.top
+                || !commentBar.getGlobalVisibleRect(gap) || gap.bottom > clip.top
                 || gap.height() > 72 * dp) return false;
         View branch = commentBar;
         if (gap.width() > clip.width() * .65f) {

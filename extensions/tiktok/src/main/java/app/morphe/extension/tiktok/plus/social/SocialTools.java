@@ -243,23 +243,29 @@ public final class SocialTools {
             }
             if (!guard || expandedComment()) return;
             View comments = find(root, "ku8");
+            View front = null;
+            if (comments != null) {
+                budget = 180;
+                front = frontCommentSheet(find(root, "x36"), 0);
+                if (front != null) comments = front;
+            }
             if (visible(comments)) {
                 View input = find(comments, "kah");
                 if (!visible(input)) input = find(comments, "gxq");
-                if (visible(input)) {
-                    View column = find(comments, "qb_");
-                    // A56 single-page sheets use a centered count and sort icon
-                    // instead of the multi-page tab strip. Never anchor a missing
-                    // header to the composer: that covers the last comment.
-                    View title = find(find(column, "h0e"), "yl4");
-                    if (!visible(title)) title = find(column, "tab_layout");
-                    if (visible(title) && visible(find(column, "h0g"))) {
-                        badge(input, GuardBadge.IDENTITY, options.alias, owner, title);
-                    }
-                    if (options.comment) {
-                        budget = 65;
-                        locateAction(input, false, false, 0);
-                    }
+                boolean hasInput = visible(input);
+                View column = find(comments, "qb_");
+                View pager = find(column, "h0g");
+                View title = find(find(column, "h0e"), "yl4");
+                if (!visible(title)) title = find(column, "tab_layout");
+                // A search player can keep the collapsed composer in its own
+                // footer. Use the verified sheet's pager as the lower boundary
+                // then, without treating any button in the list as a send action.
+                if ((hasInput || front != null) && visible(title) && visible(pager)) {
+                    badge(hasInput ? input : pager, GuardBadge.IDENTITY, options.alias, owner, title);
+                }
+                if (hasInput && options.comment) {
+                    budget = 65;
+                    locateAction(input, false, false, 0);
                 }
             }
             String name = activity.getClass().getSimpleName().toLowerCase(Locale.ROOT);
@@ -268,6 +274,30 @@ public final class SocialTools {
                 View post = locateAction(root, false, true, 0);
                 if (post != null) identity(post);
             }
+        }
+
+        // The search player nests its own x36 above the retained feed. The
+        // first ku8 in the decor can belong to a hidden or stale feed sheet.
+        // Only inspect these hosts and their direct overlay branches.
+        private View frontCommentSheet(View host, int depth) {
+            if (--budget < 0 || depth > 12 || !(host instanceof ViewGroup)
+                    || host.getVisibility() != View.VISIBLE || host.getAlpha() <= .1f) return null;
+            ViewGroup group = (ViewGroup) host;
+            if (hasId(group, "ku8")) {
+                // The inner list repeats ku8 / qb_ but has no pager of its own.
+                View column = find(group, "qb_");
+                View pager = find(column, "h0g");
+                return column != null && column.getParent() == group && visible(pager)
+                        && pager.getParent() == column && visible(group) ? group : null;
+            }
+            boolean player = hasId(group, "x36");
+            for (int i = group.getChildCount() - 1; i >= 0 && budget > 0; i--) {
+                View child = group.getChildAt(i);
+                if (player && !hasId(child, "x36") && !hasId(child, "gz4")) continue;
+                View nested = frontCommentSheet(child, depth + 1);
+                if (nested != null) return nested;
+            }
+            return null;
         }
 
         private View focusedPanel(View field) {

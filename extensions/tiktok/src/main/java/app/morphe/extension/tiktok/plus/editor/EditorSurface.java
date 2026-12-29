@@ -145,7 +145,10 @@ public final class EditorSurface {
         } catch (android.content.res.Resources.NotFoundException missing) {
             if (id != 0x7f0a1847 && id != 0x7f0a2113) return false;
         }
-        ViewGroup group = (ViewGroup) view;
+        return noVisibleChildren((ViewGroup) view);
+    }
+
+    private static boolean noVisibleChildren(ViewGroup group) {
         for (int i = 0; i < group.getChildCount(); i++)
             if (group.getChildAt(i).getVisibility() == View.VISIBLE) return false;
         return true;
@@ -201,16 +204,35 @@ public final class EditorSurface {
         if (branch.size() != 3 || branch.get(0).view.getId() != 0x7f0a6d34
                 || branch.get(2).view.getId() != 0x7f0a5ab1
                 || !branch.get(0).bounds.equals(cell) || !transparentPath(branch)) return false;
-        ViewGroup mask = (ViewGroup) branch.get(0).view;
-        for (int i = 0; i < mask.getChildCount(); i++)
-            if (mask.getChildAt(i).getVisibility() == View.VISIBLE) return false;
-        return true;
+        return noVisibleChildren((ViewGroup) branch.get(0).view);
     }
 
     private static boolean creatorLabel(View v) {
         // Only title and tv_post_time beneath the measured wxg row.
         return (v.getId() == 0x7f0a8605 || v.getId() == 0x7f0a9133)
                 && v.getParent() instanceof ViewGroup && ((ViewGroup) v.getParent()).getId() == 0x7f0a6dd0;
+    }
+
+    // In the search player, qem keeps an empty tux_status_view across the middle
+    // of the pager. Landscape clips can put the byline inside that rectangle.
+    // A real loading or error panel (including an excluded icon) stays on top.
+    private static boolean dormantPlayerStatus(ArrayList<Hit> branch, Rect player) {
+        if (branch.size() != 1) return false;
+        Hit status = branch.get(0);
+        return status.view.getId() == 0x7f0a8baf && status.bounds.width() >= player.width() * .9f
+                && status.bounds.height() >= player.height() * .5f && transparentPath(branch)
+                && noVisibleChildren((ViewGroup) status.view);
+    }
+
+    private static boolean playerByline(ArrayList<Hit> branch) {
+        int n = branch.size();
+        if (n < 5 || !creatorLabel(branch.get(0).view)
+                || branch.get(n - 1).view.getId() != 0x7f0a9b12) return false;
+        // widget_container must belong to a real video cell in this pager.
+        for (int i = 2; i < n - 2; i++)
+            if (branch.get(i).view.getId() == 0x7f0a9cf2
+                    && branch.get(i + 1).view.getId() == 0x7f0a9a4f) return true;
+        return false;
     }
 
     // Only the chosen branch contributes ancestors to the Inner/Outer controls.
@@ -224,14 +246,27 @@ public final class EditorSurface {
         if (node instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) node;
             ArrayList<Hit> fallback = null;
+            Hit status = null;
             for (int i = group.getChildCount() - 1; i >= 0 && budget[0] < MAX_VISITS; i--) {
                 if (!visitPoint(scope, root, group.getChildAt(i), x, y, origin, hits,
                         depth + 1, budget, creatorOnly)) continue;
+                if (!creatorOnly && status == null && node.getId() == 0x7f0a4b01
+                        && dormantPlayerStatus(hits, bounds)) {
+                    // Keep the normal hit order below the status layer, including
+                    // any intervening controls and the cell's own wt9 mask.
+                    status = hits.get(0);
+                    hits.clear();
+                    continue;
+                }
                 if (creatorOnly || (i == 0 && fallback == null) || !emptyCover(hits, bounds, x, y, origin)) break;
                 if (fallback == null) fallback = new ArrayList<>(hits);
                 hits.clear();
             }
             if (hits.isEmpty() && fallback != null) hits.addAll(fallback);
+            if (status != null && !playerByline(hits)) {
+                hits.clear();
+                hits.add(status);
+            }
             if (!creatorOnly && node.getId() == 0x7f0a9a4f && dormantPlayerMask(hits, bounds)) {
                 ArrayList<Hit> label = new ArrayList<>();
                 for (int i = group.getChildCount() - 1; i >= 0 && budget[0] < MAX_VISITS; i--) {
