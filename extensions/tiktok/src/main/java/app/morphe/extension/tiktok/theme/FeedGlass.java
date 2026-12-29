@@ -8,6 +8,7 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
@@ -152,7 +153,7 @@ final class FeedGlass {
             if (!video.getHolder().getSurface().isValid() || video.getHandler() == null) return;
             int request = generation;
             pending = true;
-            PixelCopy.request(video, edge, result -> {
+            PixelCopy.request(video.getHolder().getSurface(), edge, result -> {
                 pending = false;
                 try {
                     if (!active || request != generation) return;
@@ -180,7 +181,7 @@ final class FeedGlass {
         int last = base;
         boolean changed = false;
         for (int i = 0; i < colours.length; i++) {
-            int ambient = divider;
+            int ambient = base;
             if (sample != null) {
                 int y = sample.getHeight() - 1;
                 int pair = mix(sample.getPixel(i, y - 1), sample.getPixel(i, y), 128);
@@ -194,6 +195,12 @@ final class FeedGlass {
             int delta = Math.abs(luma(base) - luma(ambient));
             int tinted = mix(base, ambient, Math.min(118, 35 * 255 / Math.max(1, delta)));
             int value = mix(tinted, divider, 6 + reflection * 5);
+            if (sample == null) {
+                // A protected or not-yet-attached video provides no colours.
+                // Let the theme show through frosted, neutral reflections.
+                int glint = i == 1 || i == 6 ? 42 : (i == 0 || i == 7 ? 27 : 8);
+                value = mix(value, Color.GRAY, glint);
+            }
             changed |= colours[i] != value;
             colours[i] = value;
         }
@@ -232,7 +239,10 @@ final class FeedGlass {
     final class Pane extends Drawable {
         final boolean lower;
         final Paint paint = new Paint();
-        final Paint light = new Paint();
+        final Paint light = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final RectF lens = new RectF();
+        float radius;
         Pane(boolean lower) { this.lower = lower; }
         @Override protected void onBoundsChange(Rect b) { refresh(); }
         void refresh() {
@@ -240,19 +250,35 @@ final class FeedGlass {
             if (b.isEmpty()) return;
             paint.setShader(new LinearGradient(0, 0, b.width(), 0, colours, null, Shader.TileMode.CLAMP));
             int base = surface & 0x00ffffff;
-            light.setShader(lower
-                    ? new LinearGradient(0, 0, 0, b.height(), base | 0x30000000,
-                            base | 0x78000000, Shader.TileMode.CLAMP)
-                    : new LinearGradient(0, 0, 0, b.height(),
-                            new int[]{0x68ffffff, 0x1affffff, 0x05ffffff, base | 0x30000000},
-                            new float[]{0f, .022f, .34f, 1f}, Shader.TileMode.CLAMP));
+            if (lower) {
+                light.setShader(new LinearGradient(0, 0, 0, b.height(), base | 0x50000000,
+                        base | 0xb0000000, Shader.TileMode.CLAMP));
+            } else {
+                // The glass is part of the background: do not blur the four
+                // glyphs, the create button, text or the video scrubber.
+                float h = b.height(), w = b.width();
+                lens.set(w * .012f, h * .035f, w * .988f, h * .98f);
+                radius = Math.min(h * .42f, w * .055f);
+                light.setShader(new LinearGradient(0, lens.top, 0, lens.bottom,
+                        new int[]{0x38ffffff, 0x12ffffff, 0x04ffffff, base | 0x40000000, 0x12ffffff},
+                        new float[]{0f, .10f, .39f, .82f, 1f}, Shader.TileMode.CLAMP));
+                rim.setStyle(Paint.Style.STROKE);
+                rim.setStrokeWidth(Math.max(1f, h * .016f));
+                rim.setShader(new LinearGradient(0, 0, w, h,
+                        new int[]{0x93ffffff, 0x24ffffff, 0x54ffffff, 0x1dffffff, 0x8cffffff},
+                        null, Shader.TileMode.CLAMP));
+            }
             invalidateSelf();
         }
         @Override public void draw(Canvas canvas) {
             canvas.drawRect(getBounds(), paint);
-            canvas.drawRect(getBounds(), light);
+            if (lower) canvas.drawRect(getBounds(), light);
+            else {
+                canvas.drawRoundRect(lens, radius, radius, light);
+                canvas.drawRoundRect(lens, radius, radius, rim);
+            }
         }
-        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); light.setAlpha(alpha); }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); light.setAlpha(alpha); rim.setAlpha(alpha); }
         @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }

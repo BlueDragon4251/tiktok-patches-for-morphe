@@ -950,9 +950,10 @@ final class ThemePanelContrast {
         View apps = directChild(content, "y66");
         View carousel = apps == null ? null : apps.findViewById(0x7f0a14fa); // gar
         View recipients = directChild(content, "hd5");
-        if (bar == null || bar.findViewById(ThemeNavigation.CONTENT) != header
+        if (!(bar instanceof ViewGroup) || bar.findViewById(ThemeNavigation.CONTENT) != header
                 || !(header.findViewById(0x7f0a5257) instanceof TextView)
-                || !(carousel instanceof ViewGroup) || !(recipients instanceof ViewGroup)
+                || !(carousel instanceof ViewGroup) || (!(recipients instanceof ViewGroup)
+                && !(directChild(content, "xv6") instanceof TextView && directChild(content, "ipe") != null))
                 || !sheet.isShown()) return false;
         if ("default".equals(ThemeStateStore.currentPreset(window.getContext()))) return true;
         Saved state = CHANGES.get(window);
@@ -963,7 +964,7 @@ final class ThemePanelContrast {
         }
         ThemePanelContrast panel = new ThemePanelContrast(window.getContext());
         panel.sheetBacking(window, header);
-        panel.downloadHeading(header);
+        panel.downloadHeading((ViewGroup) bar, (TextView) header.findViewById(0x7f0a5257));
         panel.backTo(content, sheet);
         panel.plane(apps);
         panel.plane(carousel);
@@ -978,35 +979,66 @@ final class ThemePanelContrast {
             panel.plane(title);
             panel.ink((TextView) title, panel.text);
         }
-        panel.recipientRows((ViewGroup) recipients);
+        if (recipients instanceof ViewGroup) panel.recipientRows((ViewGroup) recipients);
         panel.systemBars(window);
         panel.sheetInset(window, sheet);
         return true;
     }
 
-    private void downloadHeading(View header) {
-        // TUX redraws the native heading in black even when getTextColors()
-        // already reports our ink. Recolour the final glyphs in the title slot,
-        // never the sheet, the carousel, or a recipient image.
-        View label = header.findViewById(0x7f0a5257); // rsd
-        View slot = header.findViewById(0x7f0a5259); // rsf
-        if (!(label instanceof TextView) || !(slot instanceof ViewGroup)
-                || label.getParent() != slot || ((ViewGroup) slot).getChildCount() != 1) {
-            sheetHeader(header);
-            return;
-        }
-        plane(slot, Color.TRANSPARENT);
+    private void downloadHeading(ViewGroup bar, TextView label) {
+        if (label instanceof EditText) return;
         plane(label, Color.TRANSPARENT);
-        ink((TextView) label, text);
-        if (Build.VERSION.SDK_INT >= 33 && slot.isHardwareAccelerated()) {
-            try {
-                LiveInk.button(slot, text, text);
-                return;
-            } catch (RuntimeException | LinkageError unavailable) {
-                // Fall through to the hardware layer on older renderers.
-            }
+        ink(label, text);
+        Saved state = CHANGES.get(bar);
+        if (state == null) state = save(bar);
+        if (state.heading == null || state.heading.label.get() != label
+                || state.heading.bg != (surface | Color.BLACK) || state.heading.fg != text) {
+            if (state.heading != null) bar.getOverlay().remove(state.heading);
+            state.heading = new DownloadTitle(label, surface | Color.BLACK, text);
+            bar.getOverlay().add(state.heading);
         }
-        sheetGlyphs(slot);
+        state.heading.setBounds(0, 0, bar.getWidth(), bar.getHeight());
+    }
+
+    // The title slot can have hidden siblings, and TUX composes the heading
+    // after text setters and layer filters. Paint the localised single line in
+    // the outer ybb overlay, keeping the original layout and accessibility node.
+    private static final class DownloadTitle extends Drawable {
+        final java.lang.ref.WeakReference<TextView> label;
+        final int bg, fg;
+        final android.graphics.Paint ink = new android.graphics.Paint();
+        DownloadTitle(TextView title, int bg, int fg) {
+            label = new java.lang.ref.WeakReference<>(title);
+            this.bg = bg;
+            this.fg = fg;
+        }
+        @Override public void draw(android.graphics.Canvas canvas) {
+            TextView title = label.get();
+            if (title == null || !title.isShown() || getBounds().isEmpty()) return;
+            android.text.Layout layout = title.getLayout();
+            if (layout == null || layout.getLineCount() != 1 || layout.getEllipsisCount(0) != 0) return;
+            CharSequence caption = layout.getText();
+            if (caption.length() == 0) return;
+            ink.set(title.getPaint());
+            ink.setColor(fg);
+            ink.setShader(null);
+            ink.setColorFilter(null);
+            ink.clearShadowLayer();
+            ink.setTextAlign(android.graphics.Paint.Align.CENTER);
+            android.graphics.Rect b = getBounds();
+            float baseline = b.exactCenterY() - (ink.ascent() + ink.descent()) * .5f;
+            // Only cover the centred title. Keep rounded corners and side controls.
+            int half = Math.min(b.width() / 2, (title.getWidth() + 1) / 2 + 2);
+            if (half <= 2 || ink.measureText(caption, 0, caption.length()) > half * 2) return;
+            int save = canvas.save();
+            canvas.clipRect(b.centerX() - half, 0, b.centerX() + half, b.height());
+            canvas.drawColor(bg);
+            canvas.drawText(caption, 0, caption.length(), b.exactCenterX(), baseline, ink);
+            canvas.restoreToCount(save);
+        }
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     private void recipientRows(ViewGroup list) {
@@ -1059,10 +1091,7 @@ final class ThemePanelContrast {
     // A popup can repaint TUX title and close glyphs after their text/tint
     // callbacks. Mask only the two transparent slots in the confirmed picker.
     private void sheetGlyphs(View slot) {
-        if (slot == null || !slot.isHardwareAccelerated()) return;
-        Drawable backing = slot.getBackground();
-        if (backing != null && (!(backing instanceof ColorDrawable)
-                || Color.alpha(((ColorDrawable) backing).getColor()) != 0)) return;
+        if (slot == null || !slot.isHardwareAccelerated() || slot.getBackground() != null) return;
         Saved s = CHANGES.get(slot);
         if (s != null && s.layer && s.layerFg == text && slot.getLayerType() == View.LAYER_TYPE_HARDWARE) return;
         if (slot.getLayerType() != View.LAYER_TYPE_NONE && (s == null || !s.layer)) return;
@@ -1566,6 +1595,7 @@ final class ThemePanelContrast {
         int filterColor, liveWidth, liveColor, oldShadow, layerBg, layerFg;
         float oldRadius, radius, dx, dy;
         boolean layer, buttonEffect, downloadSheet;
+        DownloadTitle heading;
         SearchLens lens;
         ColorStateList nativeHint, hint;
         ColorDrawable plane, inset, marker;
@@ -1579,6 +1609,7 @@ final class ThemePanelContrast {
             inset = null;
         }
         void restore(View view) {
+            if (heading != null) view.getOverlay().remove(heading);
             removeInset(view);
             removeMarker(view);
             if (layer && view.getLayerType() == View.LAYER_TYPE_HARDWARE) view.setLayerType(View.LAYER_TYPE_NONE, null);

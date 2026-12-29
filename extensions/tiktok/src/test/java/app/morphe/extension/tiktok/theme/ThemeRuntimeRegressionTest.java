@@ -977,8 +977,11 @@ public class ThemeRuntimeRegressionTest {
             FrameLayout scrim = block(profile, key + 11);
             scrim.setBackgroundColor(Color.BLACK);
             FrameLayout sheet = block(block(scrim, key + 10), key);
-            FrameLayout header = block(block(sheet, key + 1), ThemeNavigation.CONTENT);
-            android.widget.TextView heading = contrastLabel(block(header, 0x7f0a5259), 0x7f0a5257);
+            FrameLayout bar = block(sheet, key + 1);
+            FrameLayout header = block(bar, ThemeNavigation.CONTENT);
+            FrameLayout slot = block(header, 0x7f0a5259);
+            block(slot, View.NO_ID).setVisibility(View.GONE);
+            android.widget.TextView heading = contrastLabel(slot, 0x7f0a5257);
             heading.setText("Teilen bei");
             heading.setBackgroundColor(Color.WHITE);
             Drawable originalTitle = heading.getBackground();
@@ -986,11 +989,35 @@ public class ThemeRuntimeRegressionTest {
             FrameLayout carousel = block(block(content, key + 5), 0x7f0a14fa);
             android.widget.ImageView logo = contrastImage(carousel, 0x7f0a746f);
             android.widget.TextView section = contrastLabel(content, key + 8);
-            FrameLayout gap = block(content, key + 9);
-            gap.setBackgroundColor(Color.WHITE);
             ThemePanelContrast.recognizeDialog(profile);
             assertFalse(ThemePanelContrast.ownsPlane(content));
             assertEquals(Color.BLACK, heading.getCurrentTextColor());
+            FrameLayout gap = block(content, key + 9);
+            gap.setBackgroundColor(Color.WHITE);
+            ThemePanelContrast.recognizeDialog(profile);
+            // The skeleton must be dark before the recipient adapter attaches.
+            assertTrue(ThemePanelContrast.ownsPlane(content));
+            assertEquals(ThemeEngine.textColor(activity), heading.getCurrentTextColor());
+            heading.measure(View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(48, View.MeasureSpec.EXACTLY));
+            heading.layout(0, 0, 240, 48);
+            heading.setTextColor(Color.BLACK);
+            Field changes = ThemePanelContrast.class.getDeclaredField("CHANGES");
+            changes.setAccessible(true);
+            Object state = ((Map<?, ?>) changes.get(null)).get(bar);
+            Field overlay = state.getClass().getDeclaredField("heading");
+            overlay.setAccessible(true);
+            Drawable title = (Drawable) overlay.get(state);
+            int[] drawn = {0, 0};
+            title.draw(new android.graphics.Canvas() {
+                @Override public void drawText(CharSequence text, int start, int end,
+                        float x, float y, android.graphics.Paint ink) {
+                    drawn[0] = ink.getColor();
+                    drawn[1] = end - start;
+                }
+            });
+            assertEquals(ThemeEngine.textColor(activity), drawn[0]);
+            assertEquals(heading.length(), drawn[1]);
             FrameLayout list = block(content, key + 6);
             list.setBackgroundColor(Color.WHITE);
             ThemePanelContrast.recognizeDialog(profile);

@@ -94,6 +94,10 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
 
     @Override public void onWindowFocusChanged(boolean focused) {
         if (focused || android.os.Build.VERSION.SDK_INT < 29) return;
+        // The post-save share sheet can replace the original dialog without
+        // focus returning to the feed. Try before its first animated frame.
+        ThemePanelContrast.popup(window);
+        window.postOnAnimation(() -> ThemePanelContrast.popup(window));
         window.postDelayed(() -> ThemePanelContrast.popup(window), 160);
         window.postDelayed(() -> ThemePanelContrast.popup(window), 600);
     }
