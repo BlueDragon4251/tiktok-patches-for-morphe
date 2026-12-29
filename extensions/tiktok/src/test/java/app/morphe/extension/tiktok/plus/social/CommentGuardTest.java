@@ -275,7 +275,10 @@ public final class CommentGuardTest {
         alias.onPreDraw();
         assertEquals(View.VISIBLE, alias.getVisibility());
         assertTrue(alias.getY() >= 36 && alias.getY() + alias.getHeight() <= 76);
-        assertTrue(alias.getX() >= 0 && alias.getX() + alias.getWidth() < 93);
+        float left = alias.getX(), right = left + alias.getWidth();
+        assertTrue(left >= row.getLeft() && right <= row.getRight());
+        // Both margins are free. The sort icon leaves the right gap 1 px wider.
+        assertTrue(right < title.getLeft() || left > sort.getRight());
         input.setVisibility(View.GONE);
         assertSame(alias, badge(scan(), GuardBadge.IDENTITY));
         inactive.setAlpha(1f);
