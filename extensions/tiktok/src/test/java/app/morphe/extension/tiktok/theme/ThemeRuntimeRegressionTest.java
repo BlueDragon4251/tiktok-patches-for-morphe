@@ -282,6 +282,11 @@ public class ThemeRuntimeRegressionTest {
         assertEquals(ThemeEngine.textColor(activity), heading.getCurrentTextColor());
         assertEquals(ThemeEngine.secondaryTextColor(activity), detail.getCurrentTextColor());
         assertFalse(ThemePanelContrast.ownsPlane(list));
+        selected.setSelected(false);
+        unselected.setSelected(true);
+        ThemePanelContrast.visible(decor);
+        assertEquals(ThemeEngine.secondaryTextColor(activity), selected.getCurrentTextColor());
+        assertEquals(ThemeEngine.textColor(activity), unselected.getCurrentTextColor());
         nested.removeView(item);
         list.removeView(top);
         list.addView(item);
@@ -294,6 +299,37 @@ public class ThemeRuntimeRegressionTest {
         ThemePanelContrast.restore(decor);
         assertNull(clear.getColorFilter());
         assertEquals(Color.BLACK, title.getCurrentTextColor());
+    }
+
+    @Test
+    public void profileActionUsesItsOwnFillAndRestoresAfterRebinding() {
+        FrameLayout root = block(profile, 0x7f0a64fe);
+        block(block(root, 0x7f0a5249), 0x7f0a5268);
+        FrameLayout content = block(block(block(root, 0x7f0a1ab4), 0x7f0a69fc), 0x7f0a6f4e);
+        block(content, 0x7f0a6501);
+        FrameLayout pill = block(content, 0x7f0a1dce);
+        GradientDrawable fill = new GradientDrawable();
+        fill.setColor(0xff6edbff);
+        pill.setBackground(fill);
+        android.widget.TextView action = contrastLabel(block(pill, 0x7f0a1dd6), 0x7f0a1dd4);
+        action.setTextColor(Color.WHITE);
+        android.widget.TextView other = contrastLabel(content, 0x7f0a1dd4);
+        android.widget.ImageView icon = contrastImage(block(block(content, 0x7f0a1dce),
+                0x7f0a1dd3), 0x7f0a1dd0);
+        ProfileContrast.observe(decor, false);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(Color.BLACK, action.getCurrentTextColor());
+        assertSame(fill, pill.getBackground());
+        assertNull(icon.getColorFilter());
+        pill.setBackgroundColor(0xff14212a);
+        decor.getViewTreeObserver().dispatchOnGlobalLayout();
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(ThemeEngine.textColor(activity), action.getCurrentTextColor());
+        assertEquals(Color.BLACK, other.getCurrentTextColor());
+        ThemeStateStore.saveUserPreset(activity, "default");
+        decor.getViewTreeObserver().dispatchOnGlobalLayout();
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(Color.WHITE, action.getCurrentTextColor());
     }
 
     @Test

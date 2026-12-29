@@ -561,7 +561,7 @@ public final class ThemeEngine {
         }
     }
 
-    private static int ensureContrast(int candidate, int background, double minimumRatio) {
+    static int ensureContrast(int candidate, int background, double minimumRatio) {
         int opaqueCandidate = opaque(candidate);
         if (contrastRatio(opaqueCandidate, background) >= minimumRatio) {
             return opaqueCandidate;

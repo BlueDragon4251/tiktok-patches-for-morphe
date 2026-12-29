@@ -293,6 +293,65 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         }
     }
 
+    // The primary and secondary actions share hyu. Use the actual fill rather
+    // than guessing by position, relationship, language or account name.
+    private void profileAction(ViewGroup group) {
+        View slot = direct(group, 0x7f0a1dd6); // hz2, absent on icon-only actions
+        if (!(slot instanceof ViewGroup)) return;
+        View title = direct((ViewGroup) slot, 0x7f0a1dd4); // hz0
+        if (!(title instanceof TextView) || title instanceof EditText) return;
+        View wrapper = group.getParent() instanceof View ? (View) group.getParent() : null;
+        View button = wrapper != null && wrapper.getParent() instanceof View
+                ? (View) wrapper.getParent() : null;
+        boolean tux = button != null && "03IL".equals(button.getClass().getSimpleName());
+        if (tux && android.os.Build.VERSION.SDK_INT >= 33 && button.isHardwareAccelerated()
+                && button.getHeight() > 0 && button.getWidth() > 0) {
+            ActionInk.apply(button, state(button));
+            return;
+        }
+        for (View part = title; part != null; ) {
+            Drawable bg = part.getBackground();
+            ColorStateList colors = part.getBackgroundTintList();
+            if (colors == null && bg instanceof android.graphics.drawable.GradientDrawable
+                    && android.os.Build.VERSION.SDK_INT >= 24) {
+                colors = ((android.graphics.drawable.GradientDrawable) bg).getColor();
+            }
+            int fill = colors != null ? colors.getColorForState(part.getDrawableState(), colors.getDefaultColor())
+                    : bg instanceof ColorDrawable ? ((ColorDrawable) bg).getColor() : Color.TRANSPARENT;
+            if (Color.alpha(fill) >= 240) {
+                label((TextView) title, ThemeEngine.ensureContrast(text, fill, 4.5), false);
+                return;
+            }
+            if (part == (tux ? button : group) || !(part.getParent() instanceof View)) break;
+            part = (View) part.getParent();
+        }
+    }
+
+    // The TUX wrapper paints the pill itself. Sample only its own padding and
+    // darken light lettering on a bright fill. Never sample other views.
+    private static final class ActionInk {
+        static void apply(View view, Saved state) {
+            int width = view.getWidth(), height = view.getHeight();
+            if (state.actionWidth == width && state.actionHeight == height) return;
+            android.graphics.RuntimeShader shader = new android.graphics.RuntimeShader(
+                    "uniform shader src; uniform float2 pad;" +
+                    "half4 main(float2 p){ half4 c=src.eval(p); half4 b=src.eval(pad);" +
+                    "if(c.a<0.92 || b.a<0.94) return c;" +
+                    "float3 fill=b.rgb/b.a; float3 rgb=c.rgb/c.a;" +
+                    "float3 linear=pow((fill+0.055)/1.055,float3(2.4));" +
+                    "float lum=dot(linear,float3(0.2126,0.7152,0.0722));" +
+                    "if(lum<0.18) return c;" +
+                    "float3 diff=float3(1.0)-fill;" +
+                    "float coverage=clamp(dot(rgb-fill,diff)/max(dot(diff,diff),0.002),0.0,1.0);" +
+                    "return half4(mix(rgb,fill*(1.0-coverage),smoothstep(0.0,0.18,coverage))*c.a,c.a); }");
+            shader.setFloatUniform("pad", width * .10f, height * .50f);
+            view.setRenderEffect(android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "src"));
+            state.actionWidth = width;
+            state.actionHeight = height;
+        }
+        static void clear(View view) { view.setRenderEffect(null); }
+    }
+
     private void profile(View view, int depth) {
         if (budget-- <= 0 || depth > 24 || view.getVisibility() != View.VISIBLE
                 || view instanceof WebView || view instanceof EditText) return;
@@ -301,6 +360,10 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             if (scope.getId() == 0x7f0a64fe) {
+                if (id == 0x7f0a1dce) {
+                    profileAction(group);
+                    return;
+                }
                 if (id == 0x7f0a6553) { // vbq: display name only; the handle is in a separate row.
                     for (int i = 0; i < group.getChildCount(); i++) {
                         View name = group.getChildAt(i);
@@ -472,7 +535,7 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         ColorStateList originalTint, appliedTint;
         ColorFilter originalFilter, appliedFilter;
         android.graphics.drawable.GradientDrawable strip;
-        int stripColor;
+        int stripColor, actionWidth, actionHeight;
 
         void clearStrip(View view) {
             if (strip != null) view.getOverlay().remove(strip);
@@ -482,6 +545,7 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
 
         void restore(View view) {
             clearStrip(view);
+            if (actionWidth > 0 && android.os.Build.VERSION.SDK_INT >= 33) ActionInk.clear(view);
             if (plane != null && view.getBackground() == plane && view.getBackgroundTintList() == null) {
                 replace(view, background);
                 view.setBackgroundTintList(backgroundTint);

@@ -587,10 +587,28 @@ final class ThemePanelContrast {
             boolean selected = active || child.isSelected() || child.isActivated();
             if (child instanceof TextView && child.getId() == View.NO_ID) {
                 ink((TextView) child, selected ? text : secondary);
+                tabMarker(child, selected);
             } else if (child instanceof ViewGroup) {
                 searchTabs((ViewGroup) child, depth + 1, selected);
             }
         }
+    }
+
+    // rzb draws its own black underline. Anchor the replacement to the actual
+    // label so it follows horizontal scrolling, selection changes and RTL.
+    private void tabMarker(View label, boolean selected) {
+        Saved state = CHANGES.get(label);
+        if (!selected || !label.isShown() || label.getWidth() == 0 || label.getHeight() == 0) {
+            if (state != null) state.removeMarker(label);
+            return;
+        }
+        if (state == null) state = save(label);
+        if (state.marker == null) {
+            state.marker = new ColorDrawable(text);
+            label.getOverlay().add(state.marker);
+        } else if (state.marker.getColor() != text) state.marker.setColor(text);
+        int height = Math.max(1, Math.round(2 * label.getResources().getDisplayMetrics().density));
+        state.marker.setBounds(0, Math.max(0, label.getHeight() - height), label.getWidth(), label.getHeight());
     }
 
     private void userMatches(ViewGroup group, int depth) {
@@ -787,23 +805,25 @@ final class ThemePanelContrast {
         if (row == null || named(row, "e33") == null || !(named(row, "pcf") instanceof TextView)
                 || !(row.getParent() instanceof ViewGroup)) return false;
         ThemePanelContrast panel = new ThemePanelContrast(window.getContext());
+        // ybb contains just the native title and close button. Both can paint
+        // black again after their setters run. Transform that black-on-white
+        // layer in one pass, before applying the sheet tint to its ancestors.
+        View bar = named(sheet, "ybb");
+        boolean nativeBar = bar != null && bar.getParent() == sheet
+                && bar.findViewById(ThemeNavigation.CONTENT) == header
+                && named(header, "rsd") instanceof TextView && named(header, "rsp") != null
+                && Build.VERSION.SDK_INT >= 33 && bar.isHardwareAccelerated();
+        if (nativeBar) {
+            LiveInk.button(bar, panel.text, panel.surface | Color.BLACK);
+        } else {
+            panel.sheetHeader(header);
+        }
         // Retain rounded corners and leave the dimmed area above if1 transparent.
-        for (View part = header; part != window && part != null; ) {
+        for (View part = nativeBar ? sheet : header; part != window && part != null; ) {
             panel.tintBacking(part, panel.surface | Color.BLACK);
             if ("if1".equals(name(part)) || !(part.getParent() instanceof View)) break;
             part = (View) part.getParent();
             if ("hkb".equals(name(part))) break;
-        }
-        panel.caption(header, 0x7f0a5257, panel.text);
-        View close = header.findViewById(0x7f0a5263);
-        panel.sheetGlyphs(header.findViewById(0x7f0a5259));
-        panel.sheetGlyphs(close);
-        if (close instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) close;
-            for (int i = 0; i < group.getChildCount(); i++) {
-                View control = group.getChildAt(i);
-                if (control instanceof ImageView) panel.glyph((ImageView) control, panel.text);
-            }
         }
         ViewGroup list = (ViewGroup) row.getParent();
         panel.plane(body);
@@ -823,6 +843,20 @@ final class ThemePanelContrast {
         panel.systemBars(window);
         panel.sheetInset(window, sheet);
         return true;
+    }
+
+    private void sheetHeader(View header) {
+        caption(header, 0x7f0a5257, text);
+        View close = header.findViewById(0x7f0a5263);
+        sheetGlyphs(header.findViewById(0x7f0a5259));
+        sheetGlyphs(close);
+        if (close instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) close;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View control = group.getChildAt(i);
+                if (control instanceof ImageView) glyph((ImageView) control, text);
+            }
+        }
     }
 
     // A popup can repaint TUX title and close glyphs after their text/tint
@@ -1324,14 +1358,19 @@ final class ThemePanelContrast {
         boolean layer, buttonEffect;
         SearchLens lens;
         ColorStateList nativeHint, hint;
-        ColorDrawable plane, inset;
+        ColorDrawable plane, inset, marker;
         Drawable nativePlane;
+        void removeMarker(View label) {
+            if (marker != null) label.getOverlay().remove(marker);
+            marker = null;
+        }
         void removeInset(View window) {
             if (inset != null) window.getOverlay().remove(inset);
             inset = null;
         }
         void restore(View view) {
             removeInset(view);
+            removeMarker(view);
             if (layer && view.getLayerType() == View.LAYER_TYPE_HARDWARE) view.setLayerType(View.LAYER_TYPE_NONE, null);
             if (lens != null) view.getOverlay().remove(lens);
             if ((buttonEffect || liveWidth > 0) && Build.VERSION.SDK_INT >= 33) LiveInk.clear(view);
