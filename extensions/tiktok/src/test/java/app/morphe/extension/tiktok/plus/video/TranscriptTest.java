@@ -34,18 +34,26 @@ public class TranscriptTest {
         assertTrue(t.find("backwards").isEmpty());
     }
 
+    @Test public void failedSeekCannotTriggerReplayDuringLaterPlayback() {
+        PlaybackBridge.Replay once = new PlaybackBridge.Replay(new Transcript.Cue(13000, 14700, "Game"));
+        assertFalse(once.due(110, 200));
+        assertFalse(once.due(11000, 11000));
+        assertTrue(once.finished());
+        assertFalse(once.due(14750, 14750));
+    }
+
     @Test public void replayDoesNotStealManualScrubsOrJumpTwice() {
         Transcript.Cue cue = new Transcript.Cue(5000, 8100, "Example");
         PlaybackBridge.Replay once = new PlaybackBridge.Replay(cue);
-        assertFalse(once.due(50000));
-        assertFalse(once.due(3100));
-        assertFalse(once.due(8050));
-        assertTrue(once.due(8150));
+        assertFalse(once.due(50000, 200));
+        assertFalse(once.due(3100, 320));
+        assertFalse(once.due(8050, 5270));
+        assertTrue(once.due(8150, 5370));
         assertTrue(once.finished());
-        assertFalse(once.due(8160));
+        assertFalse(once.due(8160, 5380));
         PlaybackBridge.Replay scrub = new PlaybackBridge.Replay(cue);
-        assertFalse(scrub.due(3500));
-        assertFalse(scrub.due(17500));
+        assertFalse(scrub.due(3500, 200));
+        assertFalse(scrub.due(17500, 320));
         assertTrue(scrub.finished());
     }
 }

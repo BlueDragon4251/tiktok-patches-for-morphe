@@ -330,14 +330,15 @@ public final class VideoTools {
         int session = SESSION.get();
         Handler handler = new Handler(Looper.getMainLooper());
         PlaybackBridge.Replay once = new PlaybackBridge.Replay(cue);
-        long deadline = SystemClock.uptimeMillis() + Math.min(60_000L, cue.end - cue.jumpTo() + 15_000L);
+        long started = SystemClock.uptimeMillis();
+        long deadline = started + Math.min(60_000L, cue.end - cue.jumpTo() + 15_000L);
         handler.postDelayed(new Runnable() {
             @Override public void run() {
                 if (session != SESSION.get() || !active(activity) || !activity.hasWindowFocus()
                         || !BlueTools.enabled("search") || SystemClock.uptimeMillis() >= deadline
                         || !id.equals(BlueTools.currentVideo()) || !BlueTools.ownsPlayer(panel.get())
                         || player != PlaybackBridge.player(panel.get(), id)) return;
-                if (once.due(Model.number(player, "currentPosition"))) {
+                if (once.due(Model.number(player, "currentPosition"), SystemClock.uptimeMillis() - started)) {
                     PlaybackBridge.seek(player, cue.start);
                 } else if (!once.finished()) {
                     handler.postDelayed(this, 120L);

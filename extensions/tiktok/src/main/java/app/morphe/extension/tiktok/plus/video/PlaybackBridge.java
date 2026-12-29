@@ -4,7 +4,7 @@ import java.lang.reflect.Method;
 
 import app.morphe.extension.tiktok.plus.BlueTools;
 
-/** TikTok exposes a fractional seek target and millisecond clock on both supported players. */
+/** TikTok's feed player seeks by percentage. Its duration and clock are in milliseconds. */
 final class PlaybackBridge {
     private PlaybackBridge() { }
 
@@ -25,7 +25,8 @@ final class PlaybackBridge {
         try {
             Method seek = player.getClass().getMethod("seek", float.class);
             seek.setAccessible(true);
-            Object ok = seek.invoke(player, (float) millis / duration);
+            float percent = (float) (100.0 * millis / duration);
+            Object ok = seek.invoke(player, percent);
             return !Boolean.FALSE.equals(ok);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             return false;
@@ -42,9 +43,11 @@ final class PlaybackBridge {
 
         Replay(Transcript.Cue cue) { start = cue.jumpTo(); end = cue.end; }
 
-        boolean due(long position) {
+        boolean due(long position, long elapsedMs) {
+            // A failed seek must not arm a replay when playback eventually reaches the cue.
+            if (!entered && elapsedMs >= 3000) done = true;
             if (done || position < 0) return false;
-            if (position >= Math.max(0, start - 500) && position < end) entered = true;
+            if (position >= Math.max(0, start - 500) && position <= start + 2000 && position < end) entered = true;
             if (!entered) return false;
             if (position < start - 500 || position > end + 1000) done = true;
             if (done || position < end) return false;

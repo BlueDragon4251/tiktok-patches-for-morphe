@@ -246,13 +246,34 @@ public class VideoModelTest {
         public Player getPlayerManager() { return playerManager; }
     }
 
-    @Test public void seekIsBoundToCurrentPostAndUsesFractionOfVideo() {
+    @Test public void seekIsBoundToCurrentPostAndUsesPercentOfVideo() {
         Panel panel = new Panel();
         assertNull(PlaybackBridge.player(panel, "48"));
         assertSame(panel.playerManager, PlaybackBridge.player(panel, "47"));
         assertTrue(PlaybackBridge.seek(panel.playerManager, 3250));
-        assertEquals(.325f, panel.playerManager.seekPosition, .0001f);
+        assertEquals(32.5f, panel.playerManager.seekPosition, .0001f);
+        assertFalse(PlaybackBridge.seek(panel.playerManager, -1));
+        assertTrue(PlaybackBridge.seek(panel.playerManager, 0));
+        assertEquals(0f, panel.playerManager.seekPosition, .0001f);
         assertFalse(PlaybackBridge.seek(panel.playerManager, 10000));
         assertFalse(PlaybackBridge.seek(null, 10));
+    }
+
+    @Test public void twentySecondClipSeeksToLeadInThenReplaysAtCueStart() {
+        Transcript track = new Transcript();
+        track.add(13000, 14700, "Das Game");
+        Transcript.Cue cue = track.find("game").get(0);
+        Player player = new Player() {
+            @Override public int getDuration() { return 20000; }
+        };
+        assertTrue(PlaybackBridge.seek(player, cue.jumpTo()));
+        assertEquals(55f, player.seekPosition, .0001f);
+
+        PlaybackBridge.Replay once = new PlaybackBridge.Replay(cue);
+        assertFalse(once.due(11100, 200));
+        assertTrue(once.due(14750, 3850));
+        assertTrue(PlaybackBridge.seek(player, cue.start));
+        assertEquals(65f, player.seekPosition, .0001f);
+        assertFalse(once.due(14750, 5600));
     }
 }
