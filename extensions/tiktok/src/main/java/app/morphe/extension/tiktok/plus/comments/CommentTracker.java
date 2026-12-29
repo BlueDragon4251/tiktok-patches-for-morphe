@@ -11,6 +11,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Toast;
 
 import app.morphe.extension.tiktok.plus.BlueTools;
@@ -20,6 +21,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -113,28 +115,76 @@ public final class CommentTracker {
         return result;
     }
 
+    // Global visibility clips to parents, not to the composer drawn over the list.
+    // Resolve each 48.4.2 list once per snapshot, without retaining its window.
+    static final class Viewports {
+        private static final int LIST = 0x7f0a69be, CONTENT = 0x7f0a18b1; // w6a, h0g
+        private static final int COLUMN = 0x7f0a4a85, SHEET = 0x7f0a2d2e; // qb_, ku8
+        private static final int BAR = 0x7f0a2a54, INPUT = 0x7f0a184c; // kah, gxq
+        private final Map<View, Rect> areas = new IdentityHashMap<>();
+
+        private static View parent(View v) {
+            return v != null && v.getParent() instanceof View ? (View) v.getParent() : null;
+        }
+
+        private static View ancestor(View v, int id) {
+            for (View p = parent(v); p != null; p = parent(p)) if (p.getId() == id) return p;
+            return null;
+        }
+
+        private static boolean overlaps(View sheet, int id, Rect area, Rect bar) {
+            View v = sheet.findViewById(id);
+            return v instanceof ViewGroup && v.isShown() && v.getAlpha() > 0f
+                    && v.getGlobalVisibleRect(bar) && bar.intersect(area)
+                    && bar.width() >= area.width() * .75f && bar.top >= area.centerY();
+        }
+
+        private static Rect viewport(View list) {
+            View column = parent(ancestor(list, CONTENT));
+            View sheet = parent(column);
+            if (sheet == null || sheet.getId() != SHEET || column.getId() != COLUMN) return null;
+            Rect area = new Rect(), bar = new Rect();
+            if (!list.getGlobalVisibleRect(area)) return new Rect();
+            if (overlaps(sheet, BAR, area, bar) || overlaps(sheet, INPUT, area, bar)) area.bottom = bar.top;
+            return area;
+        }
+
+        boolean includes(View row, Rect bounds) {
+            if (bounds.height() < 12) return false;
+            View list = ancestor(row, LIST);
+            if (list == null) return true;
+            if (!areas.containsKey(list)) areas.put(list, viewport(list));
+            Rect area = areas.get(list);
+            if (area == null) return true;
+            int minimum = Math.round(24 * row.getResources().getDisplayMetrics().density);
+            return bounds.intersect(area) && bounds.height() >= Math.min(minimum, row.getHeight())
+                    && bounds.width() >= Math.min(minimum, row.getWidth());
+        }
+    }
+
     public static void tick(Activity activity) {
+        refresh(activity, BlueTools.account());
+    }
+
+    private static void refresh(Activity activity, String account) {
         long now = SystemClock.elapsedRealtime();
-        String account = BlueTools.account();
         if (!account.equals(owner)) {
             if (!owner.isEmpty()) disable();
             owner = account;
         }
-        if (account.isEmpty()) return;
-        Rect bounds = new Rect();
         visible.clear();
+        if (account.isEmpty() || cells.isEmpty()) return;
+        Rect bounds = new Rect();
+        Viewports viewports = new Viewports();
         for (Map.Entry<View, Cell> item : cells.entrySet()) {
             View v = item.getKey();
             Cell row = item.getValue();
             if (v == null) continue;
-            if (visit != null && video.equals(row.aid) && v.isShown() && !v.hasWindowFocus()
-                    && v.getGlobalVisibleRect(bounds) && bounds.height() >= 12
-                    && app.morphe.extension.tiktok.plus.editor.ThemeEditor.ownsWindow(activity, v.getRootView())) {
-                lastVisible = now;
-            }
-            if (!v.isAttachedToWindow() || !v.isShown() || !v.hasWindowFocus() ||
-                    !v.getGlobalVisibleRect(bounds) || bounds.height() < 12 ||
-                    !app.morphe.extension.tiktok.plus.editor.ThemeEditor.ownsWindow(activity, v.getRootView())) {
+            boolean shown = v.isAttachedToWindow() && v.isShown() && v.getGlobalVisibleRect(bounds)
+                    && viewports.includes(v, bounds)
+                    && app.morphe.extension.tiktok.plus.editor.ThemeEditor.ownsWindow(activity, v.getRootView());
+            if (!shown || !v.hasWindowFocus()) {
+                if (shown && visit != null && video.equals(row.aid)) lastVisible = now;
                 row.remove(v);
                 continue;
             }
@@ -163,6 +213,11 @@ public final class CommentTracker {
     // will temporarily make every row fail the visibility check.
     public static Runnable menuAction(Activity activity) {
         final String account = BlueTools.account();
+        try {
+            refresh(activity, account);
+        } catch (RuntimeException | LinkageError detached) {
+            visible.clear();
+        }
         final Visits session = visit;
         final List<Cell> rows = new ArrayList<>(visible);
         return () -> {

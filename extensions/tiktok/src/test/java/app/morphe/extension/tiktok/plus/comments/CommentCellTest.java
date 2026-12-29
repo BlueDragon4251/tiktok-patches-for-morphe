@@ -1,14 +1,19 @@
 package app.morphe.extension.tiktok.plus.comments;
 
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.view.View;
+import android.widget.FrameLayout;
 
 import com.ss.android.ugc.aweme.comment.model.Comment;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
@@ -136,6 +141,56 @@ public class CommentCellTest {
         assertTrue(new CommentTracker.Cell(item).snippet.endsWith("012345"));
         item.text = "01234567890123456789012345678901234567890123456789012345678901234567890";
         assertEquals(item.text.substring(0, 64), new CommentTracker.Cell(item).snippet);
+    }
+
+    private static FrameLayout block(FrameLayout parent, int id, int top, int bottom) {
+        FrameLayout child = new FrameLayout(parent.getContext());
+        child.setId(id);
+        parent.addView(child);
+        child.layout(0, top, 300, bottom);
+        return child;
+    }
+
+    private static boolean included(CommentTracker.Viewports pass, View row) {
+        Rect bounds = new Rect();
+        assertTrue(row.getGlobalVisibleRect(bounds));
+        return pass.includes(row, bounds);
+    }
+
+    @Test @Config(qualifiers = "w400dp-h800dp-mdpi")
+    public void standardListExcludesCoveredRowsAndRefreshesWhenComposerMoves() {
+        ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup().visible();
+        try {
+            Activity activity = controller.get();
+            FrameLayout sheet = new FrameLayout(activity);
+            sheet.setId(0x7f0a2d2e);
+            activity.setContentView(sheet);
+            View root = activity.getWindow().getDecorView();
+            root.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, 400, 800);
+            FrameLayout column = block(sheet, 0x7f0a4a85, 0, 400);
+            FrameLayout content = block(column, 0x7f0a18b1, 0, 400);
+            FrameLayout list = block(content, 0x7f0a69be, 0, 400);
+            View reply = block(list, 0x7f0a43b5, 285, 345);
+            View hidden = block(list, 0x7f0a1abb, 350, 400);
+            FrameLayout bar = block(column, 0x7f0a2a54, 300, 400);
+            CommentTracker.Viewports pass = new CommentTracker.Viewports();
+            assertFalse(included(pass, hidden));
+            assertFalse(included(pass, reply)); // only 15dp left above the bar
+            bar.layout(0, 340, 300, 400);
+            assertFalse(included(pass, reply)); // once per list, not once per row
+            assertTrue(included(new CommentTracker.Viewports(), reply));
+            bar.setId(0x7f0a184c);
+            assertFalse(included(new CommentTracker.Viewports(), hidden));
+            bar.setVisibility(View.GONE);
+            assertTrue(included(new CommentTracker.Viewports(), hidden));
+            bar.setVisibility(View.VISIBLE);
+            column.setId(View.NO_ID);
+            assertTrue(included(new CommentTracker.Viewports(), hidden));
+        } finally {
+            controller.pause().stop().destroy();
+        }
     }
 
     @Test public void markerIsUpdatedInPlaceAndRemovedWhenARecycledRowIsNoLongerMarked() {
