@@ -793,10 +793,26 @@ final class ThemePanelContrast {
             state.liveColor = color;
         }
         static void button(View view, int surface, int text) {
+            palette(view, surface, text, false);
+        }
+
+        static void palette(View view, int surface, int text, boolean heading) {
             Saved state = CHANGES.get(view);
             if (state == null) state = save(view);
-            if (state.buttonEffect && state.layerBg == surface && state.layerFg == text) return;
-            android.graphics.RuntimeShader shader = new android.graphics.RuntimeShader(
+            if (state.paletteEffect && state.layerBg == surface && state.layerFg == text
+                    && state.headingEffect == heading) return;
+            // ybb is the complete, flat post-save title strip. Sample its empty
+            // margin on the same scanline so both light and dark native glyphs
+            // resolve to the requested ink, even after TUX repaints the text.
+            android.graphics.RuntimeShader shader = new android.graphics.RuntimeShader(heading ?
+                    "uniform shader src; uniform float3 bg; uniform float3 fg;" +
+                    "float luma(half4 c){ return dot(c.rgb, float3(0.299,0.587,0.114))/max(0.001,c.a); }" +
+                    "half4 main(float2 p){ half4 c=src.eval(p); if(c.a < 0.02) return c;" +
+                    "half4 edge=src.eval(float2(2.0,p.y)); if(edge.a < 0.02) return half4(fg*c.a,c.a);" +
+                    "float ref=luma(edge); float d=luma(c)-ref;" +
+                    "float span=d<0.0 ? ref-0.02 : 0.96-ref;" +
+                    "float mask=clamp(abs(d)/max(0.025,span),0.0,1.0);" +
+                    "return half4(mix(bg,fg,mask)*c.a,c.a); }" :
                     "uniform shader src; uniform float3 bg; uniform float3 fg;" +
                     "half4 main(float2 p){ half4 c=src.eval(p); if(c.a < 0.02) return c;" +
                     "float3 rgb=c.rgb/c.a; float v = min(min(rgb.r,rgb.g),rgb.b);" +
@@ -806,7 +822,8 @@ final class ThemePanelContrast {
             view.setRenderEffect(android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "src"));
             state.layerBg = surface;
             state.layerFg = text;
-            state.buttonEffect = true;
+            state.paletteEffect = true;
+            state.headingEffect = heading;
         }
         static void clear(View view) { view.setRenderEffect(null); }
     }
@@ -992,17 +1009,17 @@ final class ThemePanelContrast {
         View sheet = above(content, "yau");
         View bar = part(sheet, "ybb");
         if (!(bar instanceof ViewGroup) || !bar.isShown()) return false;
-        View heading = bar.findViewById(0x7f0a5257);
+        TextView heading = visibleTitle(bar, 0);
         View recipients = part(content, "hd5");
         View title = part(content, "xv6");
         View gap = part(content, "ipe");
-        if (!(heading instanceof TextView) || (!(recipients instanceof ViewGroup)
+        if (heading == null || (!(recipients instanceof ViewGroup)
                 && !(title instanceof TextView && gap != null))) return false;
         if ("default".equals(ThemeStateStore.currentPreset(window.getContext()))) return true;
         observeDownload(window);
         ThemePanelContrast panel = new ThemePanelContrast(window.getContext());
         panel.sheetBacking(window, bar);
-        panel.downloadHeading((ViewGroup) bar, (TextView) heading);
+        panel.downloadHeading((ViewGroup) bar, heading);
         panel.backTo(content, sheet);
         panel.plane(apps);
         panel.plane(carousel);
@@ -1020,63 +1037,38 @@ final class ThemePanelContrast {
         return true;
     }
 
+    // A cached toolbar can have the same title id as the currently visible
+    // one. Stay inside the confirmed ybb subtree and skip inactive branches.
+    private static TextView visibleTitle(View node, int depth) {
+        if (depth > 8 || node.getVisibility() != View.VISIBLE || node.getAlpha() == 0f) return null;
+        if (node.getId() == 0x7f0a5257 && node instanceof TextView && !(node instanceof EditText))
+            return (TextView) node;
+        if (node instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) node;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                TextView title = visibleTitle(group.getChildAt(i), depth + 1);
+                if (title != null) return title;
+            }
+        }
+        return null;
+    }
+
     private void downloadHeading(ViewGroup bar, TextView label) {
         if (label instanceof EditText) return;
         for (View part = label; part != bar && part.getParent() instanceof View; part = (View) part.getParent()) {
             if (part == label || part.getBackground() != null) plane(part, Color.TRANSPARENT);
         }
         ink(label, text);
-        Saved state = CHANGES.get(bar);
-        if (state == null) state = save(bar);
-        if (state.heading == null || state.heading.label.get() != label
-                || state.heading.bg != (surface | Color.BLACK) || state.heading.fg != text) {
-            if (state.heading != null) bar.getOverlay().remove(state.heading);
-            state.heading = new DownloadTitle(label, surface | Color.BLACK, text);
-            bar.getOverlay().add(state.heading);
+        // Keep a readable native fallback if the renderer cannot run AGSL.
+        // This strip is below the rounded handle and outside both item lists.
+        plane(bar);
+        if (Build.VERSION.SDK_INT >= 33 && bar.isHardwareAccelerated()) {
+            try {
+                LiveInk.palette(bar, surface | Color.BLACK, text, true);
+                return;
+            } catch (RuntimeException | LinkageError unavailable) { }
         }
-        state.heading.setBounds(0, 0, bar.getWidth(), bar.getHeight());
-    }
-
-    // The title slot can have hidden siblings, and TUX composes the heading
-    // after text setters and layer filters. Paint the localised single line in
-    // the outer ybb overlay, keeping the original layout and accessibility node.
-    private static final class DownloadTitle extends Drawable {
-        final java.lang.ref.WeakReference<TextView> label;
-        final int bg, fg;
-        final android.graphics.Paint ink = new android.graphics.Paint();
-        DownloadTitle(TextView title, int bg, int fg) {
-            label = new java.lang.ref.WeakReference<>(title);
-            this.bg = bg;
-            this.fg = fg;
-        }
-        @Override public void draw(android.graphics.Canvas canvas) {
-            TextView title = label.get();
-            if (title == null || !title.isShown() || getBounds().isEmpty()) return;
-            CharSequence caption = title.getText();
-            if (caption == null || caption.length() == 0) return;
-            ink.set(title.getPaint());
-            ink.setColor(fg);
-            ink.setShader(null);
-            ink.setColorFilter(null);
-            ink.clearShadowLayer();
-            ink.setTextAlign(android.graphics.Paint.Align.CENTER);
-            android.graphics.Rect b = getBounds();
-            float baseline = b.exactCenterY() - (ink.ascent() + ink.descent()) * .5f;
-            // Only cover the centred title. Keep rounded corners and side controls.
-            float width = ink.measureText(caption, 0, caption.length());
-            int half = Math.min(b.width() / 2,
-                    Math.max((title.getWidth() + 1) / 2, (int) Math.ceil(width / 2)) + 4);
-            if (half <= 4) return;
-            if (width > half * 2) ink.setTextScaleX(ink.getTextScaleX() * half * 2 / width);
-            int save = canvas.save();
-            canvas.clipRect(b.centerX() - half, 0, b.centerX() + half, b.height());
-            canvas.drawColor(bg);
-            canvas.drawText(caption, 0, caption.length(), b.exactCenterX(), baseline, ink);
-            canvas.restoreToCount(save);
-        }
-        @Override public void setAlpha(int alpha) {}
-        @Override public void setColorFilter(android.graphics.ColorFilter filter) {}
-        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        sheetGlyphs(bar.findViewById(0x7f0a5259));
     }
 
     private void recipientRows(ViewGroup list) {
@@ -1386,10 +1378,10 @@ final class ThemePanelContrast {
         // Some post-save dialogs are first recognized through the generic
         // share path. The anonymous TuxNavBar would otherwise stop traversal.
         if (area == Area.SHARE && view instanceof ViewGroup && id.equals("ybb")) {
-            View title = view.findViewById(0x7f0a5257);
-            if (title instanceof TextView && view.findViewById(ThemeNavigation.CONTENT) != null) {
-                tintBacking(view, surface | Color.BLACK);
-                downloadHeading((ViewGroup) view, (TextView) title);
+            TextView title = visibleTitle(view, 0);
+            if (title != null && view.findViewById(ThemeNavigation.CONTENT) != null
+                    && ("Teilen bei".contentEquals(title.getText()) || "Share to".contentEquals(title.getText()))) {
+                downloadHeading((ViewGroup) view, title);
                 return;
             }
         }
@@ -1642,8 +1634,7 @@ final class ThemePanelContrast {
         android.graphics.ColorFilter filter, appliedFilter, nativeFilter;
         int filterColor, liveWidth, liveColor, oldShadow, layerBg, layerFg;
         float oldRadius, radius, dx, dy;
-        boolean layer, buttonEffect, downloadSheet;
-        DownloadTitle heading;
+        boolean layer, paletteEffect, headingEffect, downloadSheet;
         SearchLens lens;
         ColorStateList nativeHint, hint;
         ColorDrawable plane, inset, marker;
@@ -1657,12 +1648,11 @@ final class ThemePanelContrast {
             inset = null;
         }
         void restore(View view) {
-            if (heading != null) view.getOverlay().remove(heading);
             removeInset(view);
             removeMarker(view);
             if (layer && view.getLayerType() == View.LAYER_TYPE_HARDWARE) view.setLayerType(View.LAYER_TYPE_NONE, null);
             if (lens != null) view.getOverlay().remove(lens);
-            if ((buttonEffect || liveWidth > 0) && Build.VERSION.SDK_INT >= 33) LiveInk.clear(view);
+            if ((paletteEffect || liveWidth > 0) && Build.VERSION.SDK_INT >= 33) LiveInk.clear(view);
             if (radius > 0 && view instanceof TextView) {
                 TextView label = (TextView) view;
                 if (label.getShadowRadius() == radius && label.getShadowColor() == Color.BLACK) {

@@ -981,6 +981,11 @@ public class ThemeRuntimeRegressionTest {
             scrim.setBackgroundColor(Color.BLACK);
             FrameLayout sheet = block(block(scrim, key + 10), key);
             FrameLayout bar = block(sheet, key + 1);
+            bar.setBackgroundColor(Color.WHITE);
+            Drawable originalBar = bar.getBackground();
+            FrameLayout hidden = block(bar, ThemeNavigation.CONTENT);
+            android.widget.TextView hiddenTitle = contrastLabel(hidden, 0x7f0a5257);
+            hidden.setVisibility(View.GONE);
             FrameLayout header = block(block(bar, View.NO_ID), ThemeNavigation.CONTENT);
             FrameLayout slot = block(header, 0x7f0a5259);
             block(slot, View.NO_ID).setVisibility(View.GONE);
@@ -1003,26 +1008,20 @@ public class ThemeRuntimeRegressionTest {
             assertEquals(Color.BLACK, stale.getCurrentTextColor());
             assertTrue(ThemePanelContrast.ownsPlane(content));
             assertEquals(ThemeEngine.textColor(activity), heading.getCurrentTextColor());
-            heading.measure(View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(48, View.MeasureSpec.EXACTLY));
-            heading.layout(0, 0, 240, 48);
+            assertEquals(ThemeEngine.surfaceColor(activity) | Color.BLACK,
+                    ((ColorDrawable) bar.getBackground()).getColor());
+            assertEquals(Color.BLACK, hiddenTitle.getCurrentTextColor());
+            assertNull(hiddenTitle.getBackground());
+            // Switch the active child without replacing the bar. A plain
+            // findViewById still returns the first, now invisible, title.
+            header.setVisibility(View.GONE);
+            hidden.setVisibility(View.VISIBLE);
+            hiddenTitle.setText("Share to");
+            ThemePanelContrast.visible(profile);
+            assertEquals(ThemeEngine.textColor(activity), hiddenTitle.getCurrentTextColor());
+            hidden.setVisibility(View.GONE);
+            header.setVisibility(View.VISIBLE);
             heading.setTextColor(Color.BLACK);
-            Field changes = ThemePanelContrast.class.getDeclaredField("CHANGES");
-            changes.setAccessible(true);
-            Object state = ((Map<?, ?>) changes.get(null)).get(bar);
-            Field overlay = state.getClass().getDeclaredField("heading");
-            overlay.setAccessible(true);
-            Drawable title = (Drawable) overlay.get(state);
-            int[] drawn = {0, 0};
-            title.draw(new android.graphics.Canvas() {
-                @Override public void drawText(CharSequence text, int start, int end,
-                        float x, float y, android.graphics.Paint ink) {
-                    drawn[0] = ink.getColor();
-                    drawn[1] = end - start;
-                }
-            });
-            assertEquals(ThemeEngine.textColor(activity), drawn[0]);
-            assertEquals(heading.length(), drawn[1]);
             FrameLayout list = block(content, key + 6);
             list.setBackgroundColor(Color.WHITE);
             ThemePanelContrast.recognizeDialog(profile);
@@ -1064,7 +1063,10 @@ public class ThemeRuntimeRegressionTest {
             assertEquals(Color.CYAN, send.getBackgroundTintList().getDefaultColor());
             assertEquals(Color.WHITE, ((ColorDrawable) list.getBackground()).getColor());
             assertNull(row.getBackgroundTintList());
+            assertSame(originalBar, bar.getBackground());
+            assertEquals(Color.BLACK, hiddenTitle.getCurrentTextColor());
             profile.removeView(cached);
+            bar.removeView(hidden);
             inner.removeAllViews();
             heading.setText("Unrelated");
             ThemePanelContrast.recognizeDialog(profile);
