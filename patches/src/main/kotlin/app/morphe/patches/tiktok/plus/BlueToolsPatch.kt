@@ -57,7 +57,7 @@ private val toolsPatch = bytecodePatch {
 }
 
 private val playerToolsPatch = bytecodePatch {
-    dependsOn(shareBindingPatch)
+    dependsOn(toolsPatch)
     execute {
         PlayerProgressFingerprint.method.addInstruction(
             0, "invoke-static/range {p1 .. p5}, $TOOLS->progress(Ljava/lang/String;JJ)V",
@@ -157,7 +157,7 @@ val accountGuardPatch = bytecodePatch(
     description = "Shows the active identity and asks for a second tap on recognized social actions.",
     default = false,
 ) {
-    dependsOn(toolsPatch)
+    dependsOn(shareBindingPatch)
     compatibleWith(*AppCompatibilities.tiktok4643())
     execute {
         toolsLoad.method.addInstruction(0, "invoke-static {}, $TOOLS->installGuard()V")
