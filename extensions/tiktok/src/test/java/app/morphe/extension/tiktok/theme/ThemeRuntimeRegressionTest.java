@@ -185,6 +185,122 @@ public class ThemeRuntimeRegressionTest {
         assertNull(column.getBackgroundTintList());
     }
 
+    private FrameLayout visibleCommentList() {
+        FrameLayout column = block(block(profile, 0x7f0a2d2e), 0x7f0a4a85);
+        block(column, 0x7f0a18b1);
+        column.setBackgroundColor(Color.WHITE);
+        CommentSurface.watch(decor);
+        return column;
+    }
+
+    private android.widget.EditText commentInput(FrameLayout parent) {
+        android.widget.EditText field = new android.widget.EditText(activity);
+        field.setId(0x7f0a184e);
+        field.setTextColor(Color.BLACK);
+        field.setHintTextColor(Color.DKGRAY);
+        parent.addView(field);
+        field.layout(0, 0, 160, 46);
+        return field;
+    }
+
+    @Test
+    public void expandedCommentPanelStopsBeforeTheImeAndRestoresWithoutClosingTheList() throws Exception {
+        FrameLayout column = visibleCommentList();
+        FrameLayout sibling = block(profile, View.NO_ID);
+        FrameLayout panel = block(sibling, 0x7f0a2a01);
+        panel.setBackgroundColor(Color.WHITE);
+        Drawable originalPanel = panel.getBackground();
+        FrameLayout spacer = block(sibling, View.NO_ID);
+        spacer.setBackgroundColor(Color.CYAN);
+        Drawable originalSpacer = spacer.getBackground();
+        FrameLayout row = block(panel, 0x7f0a184c);
+        FrameLayout round = block(row, 0x7f0a4329);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(Color.WHITE);
+        shape.setCornerRadius(18);
+        round.setBackground(shape);
+        android.widget.EditText field = commentInput(row);
+        FrameLayout tools = block(panel, 0x7f0a76a3);
+        android.widget.ImageView icon = contrastImage(tools, 0x7f0a41a8);
+        android.widget.ImageView preview = contrastImage(tools, 0x7f0affab);
+        android.widget.TextView send = contrastLabel(tools, 0x7f0a106f);
+        send.setTextColor(Color.MAGENTA);
+        android.content.res.ColorStateList nativeIcon = icon.getImageTintList();
+
+        Field cache = ThemePanelContrast.class.getDeclaredField("NAMES");
+        cache.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        android.util.SparseArray<String> names = (android.util.SparseArray<String>) cache.get(null);
+        int emojiRow = 0x7f0affa0;
+        names.put(emojiRow, "k95");
+        try {
+            FrameLayout emojis = block(panel, emojiRow);
+            emojis.setBackgroundColor(Color.WHITE);
+            android.widget.TextView emoji = contrastLabel(emojis, 0x7f0affa1);
+            emoji.setTextColor(Color.YELLOW);
+            int surface = ThemeEngine.surfaceColor(activity) | Color.BLACK;
+            decor.getViewTreeObserver().dispatchOnPreDraw();
+            assertEquals(surface, ((ColorDrawable) panel.getBackground()).getColor());
+            assertEquals(surface, ((ColorDrawable) emojis.getBackground()).getColor());
+            assertSame(shape, round.getBackground());
+            assertEquals(18f, shape.getCornerRadius(), 0.1f);
+            assertEquals(ThemeEngine.backgroundColor(activity) | Color.BLACK,
+                    round.getBackgroundTintList().getDefaultColor());
+            assertEquals(ThemeEngine.textColor(activity), field.getCurrentTextColor());
+            assertEquals(ThemeEngine.secondaryTextColor(activity), field.getCurrentHintTextColor());
+            assertEquals(ThemeEngine.textColor(activity), icon.getImageTintList().getDefaultColor());
+            assertEquals(Color.MAGENTA, send.getCurrentTextColor());
+            assertEquals(Color.YELLOW, emoji.getCurrentTextColor());
+            assertNull(preview.getColorFilter());
+            assertSame(originalSpacer, spacer.getBackground());
+            icon.setActivated(true);
+            decor.getViewTreeObserver().dispatchOnPreDraw();
+            assertSame(nativeIcon, icon.getImageTintList());
+
+            panel.setVisibility(View.GONE);
+            decor.getViewTreeObserver().dispatchOnPreDraw();
+            assertSame(originalPanel, panel.getBackground());
+            assertNull(round.getBackgroundTintList());
+            assertEquals(Color.BLACK, field.getCurrentTextColor());
+            assertEquals(Color.DKGRAY, field.getCurrentHintTextColor());
+            assertEquals(surface, ((ColorDrawable) column.getBackground()).getColor());
+        } finally {
+            names.remove(emojiRow);
+        }
+    }
+
+    @Test
+    public void expandedPanelRequiresTheInputChainAndSendControlAndRestoresOnDefault() {
+        visibleCommentList();
+        FrameLayout panel = block(profile, 0x7f0a2a01);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(Color.WHITE);
+        shape.setCornerRadius(26);
+        panel.setBackground(shape);
+        FrameLayout row = block(panel, View.NO_ID);
+        android.widget.EditText field = commentInput(row);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertNull(panel.getBackgroundTintList());
+        row.setId(0x7f0a184c);
+        decor.getViewTreeObserver().dispatchOnGlobalLayout();
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertNull(panel.getBackgroundTintList());
+        contrastLabel(panel, 0x7f0a106f).setVisibility(View.GONE);
+        decor.getViewTreeObserver().dispatchOnGlobalLayout();
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertSame(shape, panel.getBackground());
+        assertEquals(26f, shape.getCornerRadius(), 0.1f);
+        assertEquals(ThemeEngine.surfaceColor(activity) | Color.BLACK,
+                panel.getBackgroundTintList().getDefaultColor());
+        assertEquals(ThemeEngine.textColor(activity), field.getCurrentTextColor());
+        ThemeStateStore.saveUserPreset(activity, "default");
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertSame(shape, panel.getBackground());
+        assertNull(panel.getBackgroundTintList());
+        assertEquals(Color.BLACK, field.getCurrentTextColor());
+        assertEquals(Color.DKGRAY, field.getCurrentHintTextColor());
+    }
+
     private FrameLayout block(ViewGroup parent, int id) {
         FrameLayout view = new FrameLayout(activity);
         view.setId(id);
