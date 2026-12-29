@@ -55,44 +55,12 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p=Path('scripts/tiktok/Inspect.java')
-          p.write_text(p.read_text().split('        if (args.length')[0] + r'''
-                  String account="Lcom/ss/android/ugc/aweme/IAccountUserService;";
-                  String contact="Lcom/ss/android/ugc/aweme/im/contacts/api/model/IMContact;";
-                  String panel="Lcom/ss/android/ugc/aweme/feed/panel/BaseListFragmentPanel;";
-                  String post="Lcom/ss/android/ugc/aweme/feed/model/Aweme;";
-                  int count=0;
-                  for(var c:classes.values()){
-                      String cl=c.getType();
-                      if(cl.matches("Lcom/ss/android/ugc/aweme/(feed/model/(AwemeStatus|Caption[^/;]*|Cla[^/;]*|Utterance[^/;]*|Subtit[^/;]*|FeedItemList)|mix/model/(MixStruct|MixStatisStruct)|profile/model/[^/;]*(Post|Aweme)[^/;]*(List|Response)[^/;]*);")||cl.equals(contact)||cl.endsWith("/ShareAwemeContent;")||cl.endsWith("/ShareVideoContent;")){
-                          for(var f:c.getFields()) System.out.println("F "+f);
-                          for(var m:c.getMethods()) if(m.getName().matches("(get|is|setShare).*"))System.out.println("S "+m);
-                      }
-                      if(c.getInterfaces().contains(account))System.out.println("C "+cl+" "+account);
-                      if(cl.equals(panel))for(var m:c.getMethods())if(m.getName().matches("onResume|onPageSelected|onViewCreated|onPlayProgressChange|onVideoPlayStart|getCurrentAweme|getCurrentIndex|getView|onPause|onDestroyView"))System.out.println("S "+m+" "+m.getAccessFlags());
-                      if(cl.contains("/comment/model/Comment;"))for(var m:c.getMethods())if(m.getName().matches("get.*(Parent|Root|Reply|Aweme|Time|Cid|Status).*"))System.out.println("S "+m);
-                      if(cl.equals("Lcom/bytedance/im/core/model/Message;")||cl.endsWith("/IMMessage;"))for(var m:c.getMethods())if(m.getName().matches("(get|is).*(Status|Send|Conversation|ContentObj|MsgType|MessageType|Aweme|Share|LocalExt).*"))System.out.println("S "+m);
-                      for(var m:c.getMethods()){
-                          if(m.getParameterTypes().isEmpty() && m.getReturnType().equals(account) && (m.getAccessFlags()&8)!=0)System.out.println("S "+m+" flags="+m.getAccessFlags());
-                          if(cl.startsWith("Lcom/ss/android/ugc/aweme/") && m.getName().matches("on(SendMessageSuccess|SendSuccess|ShareSuccess|MessageSent|MessageSuccess)"))System.out.println("S "+m);
-                          if(m.getName().equals("getCurUserId") && m.getReturnType().equals("Ljava/lang/String;") && m.getParameterTypes().isEmpty() && (m.getAccessFlags()&8)!=0)System.out.println("S "+m+" static");
-                          if(m.getImplementation()==null)continue;
-                          boolean bind=false;
-                          for(var par:m.getParameterTypes())if(par.toString().equals(contact))bind=true;
-                          if(bind && (c.getSuperclass()!=null && (c.getSuperclass().contains("ViewHolder")||c.getSuperclass().contains("Cell")) || cl.contains("Share")) && count++<40) System.out.println("S "+m+" BIND");
-                          if(!cl.startsWith("LX/")&&!cl.contains("share")&&!cl.contains("/im/"))continue;
-                          for(var ins:m.getImplementation().getInstructions()){
-                              if(!(ins instanceof ReferenceInstruction ref)||!(ref.getReference() instanceof MethodReference call))continue;
-                              if(call.getName().equals("setShareSuccess")&&call.getDefiningClass().startsWith("Lcom/ss/android/ugc/aweme/im/contacts/")){
-                                  System.out.println("S "+m+" SUCCESS");
-                                  for(var f:c.getFields())System.out.println("F "+f);
-                                  break;
-                              }
-                          }
-                      }
-                  }
-              }
-          }
-          ''')
+          s=p.read_text()
+          s=s.replace('            n++;', '''            if(i instanceof NarrowLiteralInstruction t && i instanceof OneRegisterInstruction r)
+                          System.out.println("  "+n+" "+i.getOpcode()+" v"+r.getRegisterA()+" "+t.getNarrowLiteral());
+                      n++;''')
+          p.write_text(s)
           PY
-          java -Xmx6g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk > ui.txt
-          grep -E '^([CFS] )' ui.txt | head -700 || true
+          java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk '(^LX/(03sV|03Ex|0V5s|0hCv|1G3S|1G3i|1G4a|1G4e|0Osw|1HGU|1HGf|1HHM);$|/BaseListFragmentPanel;$|/AwemeList;|/FeedItemList;|/UserAwemeList;|/PostList;|/AwemeListModel;|/PostListResult;|/SharePanelHeadPowerCell;|/PostListResponse;|/PostListModel;|/AwemeListResponse;|/PostItemList;|/UserPostList;|/AwemeListInfo;|/PostListData;|/PostAwemeList;|/PostListBean;|/AwemeListWrapper;)' '^(LLJJJJ|LLJILLL|LJIIJ|invokeSuspend|LJFF|LIZ|getCurrentAweme)$' > ui.txt
+          grep -E '^C |^S .*;->[^ (]+\(\)(Lcom/ss/android/ugc/aweme/feed/model/Aweme;|Ljava/util/List;|Lcom/ss/android/ugc/aweme/IAccountUserService;)|^S .*;->.*IMContact;|^F .*:(Ljava/util/List;|Lcom/ss/android/ugc/aweme/feed/model/Aweme;)' ui.txt | head -150 || true
+          grep -E -B12 -A4 '  [0-9]+ .*(setShareSuccess\(|IAccountUserService;|getCurrentAweme\()' ui.txt | head -300 || true
