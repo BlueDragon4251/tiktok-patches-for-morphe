@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
@@ -39,6 +40,7 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
     private String preset;
     private int surface, page, text, secondary;
     private ColorFilter icon;
+    private Paint tabInk;
 
     private ProfileContrast(View window, boolean editing) {
         this.window = window;
@@ -49,7 +51,8 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         if (activity == null || window == null) return;
         String owner = activity.getClass().getName();
         boolean editing = owner.equals("com.ss.android.ugc.profile.business.ur.ui.ProfileEditActivity");
-        if (!editing && !owner.equals("com.ss.android.ugc.aweme.splash.SplashActivity")) return;
+        if (!editing && !owner.equals("com.ss.android.ugc.aweme.splash.SplashActivity")
+                && !owner.equals("com.ss.android.ugc.profile.platform.framework.aweme.profile.ui.UserProfileHostActivity")) return;
         observe(window, editing);
     }
 
@@ -120,7 +123,10 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
             page = ThemeEngine.backgroundColor(context) | 0xff000000;
             secondary = ThemeEngine.secondaryTextColor(context);
             int color = ThemeEngine.textColor(context);
-            if (icon == null || color != text) icon = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
+            if (icon == null || color != text) {
+                icon = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
+                tabInk = null;
+            }
             text = color;
         }
         nextCheck = now + 180;
@@ -239,15 +245,46 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
                 && (id == 0x7f0a3731 || id == 0x7f0a3d41 || id == View.NO_ID)) control((ImageView) view);
     }
 
-    private void publicTabs(ViewGroup node, int depth) {
-        if (depth > 8 || node.getVisibility() != View.VISIBLE) return;
+    // The strip draws the underline itself. Only use its alpha mask when every visible
+    // child is part of the unbacked grid/chevron artwork, never on a badge or a photo.
+    private boolean publicTabs(ViewGroup node, int depth) {
+        if (depth > 8 || node.getVisibility() != View.VISIBLE) return false;
+        Drawable bg = node.getBackground();
+        boolean transparent = bg == null || (bg instanceof ColorDrawable && Color.alpha(((ColorDrawable) bg).getColor()) == 0);
+        boolean glyph = false;
         for (int i = 0; i < node.getChildCount(); i++) {
             View v = node.getChildAt(i);
-            if (v instanceof ViewGroup) publicTabs((ViewGroup) v, depth + 1);
+            if (v.getVisibility() != View.VISIBLE) continue;
+            if (v instanceof ViewGroup) {
+                boolean mask = publicTabs((ViewGroup) v, depth + 1);
+                if (depth == 0 && "0BaK".equals(v.getClass().getSimpleName())) tabStrip(v, mask);
+                transparent &= mask;
+                glyph |= mask;
+            }
             else if (v instanceof ImageView && (v.getId() == 0x7f0a36a5 || v.getId() == 0x7f0a0320)) {
                 control((ImageView) v); // mlp, cz9
-            }
+                glyph = true;
+                transparent &= v.getBackground() == null;
+            } else transparent = false;
         }
+        return transparent && glyph;
+    }
+
+    private void tabStrip(View strip, boolean mask) {
+        Saved s = saved.get(strip);
+        if (!mask || !strip.isHardwareAccelerated()) {
+            if (s != null) s.clearStrip(strip);
+            return;
+        }
+        int layer = strip.getLayerType();
+        if (layer != View.LAYER_TYPE_NONE && (layer != View.LAYER_TYPE_HARDWARE || s == null || s.strip == null)) return;
+        if (tabInk == null) {
+            tabInk = new Paint();
+            tabInk.setColorFilter(icon);
+        }
+        if (layer == View.LAYER_TYPE_NONE) strip.setLayerType(View.LAYER_TYPE_HARDWARE, tabInk);
+        else if (s.strip != tabInk) strip.setLayerPaint(tabInk);
+        state(strip).strip = tabInk;
     }
 
     private void playlists(ViewGroup row) {
@@ -287,6 +324,16 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
                 }
                 if (id == 0x7f0a847b) {
                     publicTabs(group, 0);
+                    return;
+                }
+                if (id == 0x7f0a7b66) { // zgg: the empty posts panel inside the active page
+                    View title = direct(group, 0x7f0a8692);
+                    View detail = direct(group, 0x7f0a4e40);
+                    if (title instanceof TextView && detail instanceof TextView
+                            && !(title instanceof EditText) && !(detail instanceof EditText)) {
+                        label((TextView) title, text, false);
+                        label((TextView) detail, secondary, false);
+                    }
                     return;
                 }
             }
@@ -435,8 +482,17 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         boolean hasShadow;
         ColorStateList originalTint, appliedTint;
         ColorFilter originalFilter, appliedFilter;
+        Paint strip;
+
+        void clearStrip(View view) {
+            if (strip != null && view.getLayerType() == View.LAYER_TYPE_HARDWARE) {
+                view.setLayerType(View.LAYER_TYPE_NONE, null);
+            }
+            strip = null;
+        }
 
         void restore(View view) {
+            clearStrip(view);
             if (plane != null && view.getBackground() == plane && view.getBackgroundTintList() == null) {
                 replace(view, background);
                 view.setBackgroundTintList(backgroundTint);

@@ -192,6 +192,138 @@ public class ThemeRuntimeRegressionTest {
         return view;
     }
 
+    private android.widget.TextView contrastLabel(ViewGroup parent, int id) {
+        android.widget.TextView label = new android.widget.TextView(activity);
+        label.setId(id);
+        label.setTextColor(Color.BLACK);
+        parent.addView(label);
+        label.layout(0, 0, 120, 40);
+        return label;
+    }
+
+    private android.widget.ImageView contrastImage(ViewGroup parent, int id) {
+        android.widget.ImageView image = new android.widget.ImageView(activity);
+        image.setId(id);
+        image.setImageDrawable(new ColorDrawable(Color.BLACK));
+        parent.addView(image);
+        image.layout(0, 0, 40, 40);
+        return image;
+    }
+
+    @Test
+    public void searchSwitchesBetweenHistoryAndAutocompleteKeepingHighlightsAndPictures() {
+        FrameLayout search = block(profile, 0x7f0a4b47);
+        block(search, 0x7f0a0189);
+        block(search, 0x7f0a8824);
+        FrameLayout page = block(search, 0x7f0a2f54);
+        FrameLayout history = block(page, 0x7f0a358b);
+        history.setBackgroundColor(Color.WHITE);
+        FrameLayout row = block(block(history, View.NO_ID), 0x7f0a70da);
+        android.widget.TextView recent = contrastLabel(row, 0x7f0a93f2);
+        ThemePanelContrast.visible(decor);
+        assertTrue(ThemePanelContrast.ownsPlane(history));
+        assertEquals(ThemeEngine.textColor(activity), recent.getCurrentTextColor());
+        history.setVisibility(View.GONE);
+        FrameLayout auto = block(page, 0x7f0a69c6);
+        auto.setBackgroundColor(Color.WHITE);
+        FrameLayout item = block(auto, 0x7f0a7ea1);
+        android.widget.TextView label = contrastLabel(item, 0x7f0a93f4);
+        android.text.SpannableString query = new android.text.SpannableString("example");
+        query.setSpan(new android.text.style.ForegroundColorSpan(Color.CYAN), 0, 2, 33);
+        label.setText(query);
+        CharSequence original = label.getText();
+        android.widget.ImageView picture = contrastImage(item, 0x7f0a3dc2);
+        android.widget.ImageView arrow = contrastImage(item, 0x7f0a27e3);
+        ThemePanelContrast.visible(decor);
+        assertTrue(ThemePanelContrast.ownsPlane(auto));
+        assertEquals(ThemeEngine.textColor(activity), label.getCurrentTextColor());
+        assertSame(original, label.getText());
+        assertNotNull(arrow.getColorFilter());
+        assertNull(picture.getColorFilter());
+        ThemePanelContrast.restore(decor);
+        assertEquals(Color.WHITE, ((ColorDrawable) auto.getBackground()).getColor());
+        assertEquals(Color.BLACK, label.getCurrentTextColor());
+        assertNull(arrow.getColorFilter());
+    }
+
+    @Test
+    public void otherProfileRestoresEmptyPageAndSkipsHeaderPhoto() {
+        FrameLayout root = block(profile, 0x7f0a64fe);
+        FrameLayout nav = block(block(root, 0x7f0a5249), 0x7f0a5268);
+        android.widget.ImageView avatar = contrastImage(block(nav, 0x7f0a5259), View.NO_ID);
+        ThemeNavigation palette = new ThemeNavigation();
+        palette.refresh(activity, "arctic_blue");
+        palette.header(nav);
+        assertNull(avatar.getColorFilter());
+        FrameLayout content = block(block(block(root, 0x7f0a1ab4), 0x7f0a69fc), 0x7f0a6f4e);
+        block(content, 0x7f0a6501);
+        FrameLayout tabs = block(content, 0x7f0a847b);
+        android.widget.ImageView grid = contrastImage(tabs, 0x7f0a36a5);
+        FrameLayout empty = block(block(content, 0x7f0a647f), 0x7f0a7b66);
+        android.widget.TextView title = contrastLabel(empty, 0x7f0a8692);
+        android.widget.TextView details = contrastLabel(empty, 0x7f0a4e40);
+        android.widget.TextView unrelated = contrastLabel(content, 0x7f0a8692);
+        ProfileContrast.observe(decor, false);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertNotNull(grid.getColorFilter());
+        assertEquals(ThemeEngine.textColor(activity), title.getCurrentTextColor());
+        assertEquals(ThemeEngine.secondaryTextColor(activity), details.getCurrentTextColor());
+        assertEquals(Color.BLACK, unrelated.getCurrentTextColor());
+        ThemeStateStore.saveUserPreset(activity, "default");
+        decor.getViewTreeObserver().dispatchOnGlobalLayout();
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(Color.BLACK, title.getCurrentTextColor());
+        assertNull(grid.getColorFilter());
+    }
+
+    @Test
+    public void profileViewersStyleBothEmptyAndPopulatedPagesWithoutRecoloringActions() {
+        FrameLayout frame = block(profile, 0x7f0a625f);
+        FrameLayout page = block(frame, View.NO_ID);
+        block(page, 0x7f0a865c);
+        FrameLayout empty = block(page, 0x7f0a7b66);
+        android.widget.TextView title = contrastLabel(empty, 0x7f0a8692);
+        android.widget.TextView detail = contrastLabel(empty, 0x7f0a4e40);
+        ThemePanelContrast.settingsInsets(decor);
+        assertFalse(ThemePanelContrast.ownsPlane(frame));
+        contrastImage(empty, 0x7f0a3731);
+        ThemePanelContrast.settingsInsets(decor);
+        assertTrue(ThemePanelContrast.ownsPlane(empty));
+        assertEquals(ThemeEngine.textColor(activity), title.getCurrentTextColor());
+        assertEquals(ThemeEngine.secondaryTextColor(activity), detail.getCurrentTextColor());
+        empty.setVisibility(View.GONE);
+        FrameLayout list = block(page, 0x7f0a9ab9);
+        FrameLayout row = block(list, 0x7f0a655a);
+        android.widget.TextView name = contrastLabel(row, 0x7f0a9072);
+        android.widget.TextView action = contrastLabel(row, 0x7f0a6a49);
+        android.widget.ImageView avatar = contrastImage(row, 0x7f0a0938);
+        ThemePanelContrast.settingsInsets(decor);
+        assertTrue(ThemePanelContrast.ownsPlane(list));
+        assertEquals(ThemeEngine.textColor(activity), name.getCurrentTextColor());
+        assertEquals(Color.BLACK, action.getCurrentTextColor());
+        assertNull(avatar.getColorFilter());
+        ThemePanelContrast.restore(decor);
+        assertEquals(Color.BLACK, name.getCurrentTextColor());
+    }
+
+    @Test
+    public void largeAvatarStylesOnlyBackdropAndShareCaptions() {
+        FrameLayout frame = block(profile, 0x7f0a284f);
+        frame.setBackgroundColor(Color.WHITE);
+        android.widget.ImageView photo = contrastImage(frame, 0x7f0a284e);
+        FrameLayout share = block(frame, 0x7f0a284b);
+        FrameLayout row = block(block(share, 0x7f0a14fa), View.NO_ID);
+        android.widget.ImageView logo = contrastImage(row, 0x7f0a392f);
+        android.widget.TextView title = contrastLabel(row, 0x7f0a7470);
+        ThemePanelContrast.avatarPreview(decor);
+        assertTrue(ThemePanelContrast.ownsPlane(frame));
+        assertNull(photo.getColorFilter());
+        assertNull(logo.getColorFilter());
+        assertEquals(ThemeEngine.textColor(activity), title.getCurrentTextColor());
+        ThemePanelContrast.restore(decor);
+        assertEquals(Color.WHITE, ((ColorDrawable) frame.getBackground()).getColor());
+    }
+
     @Test
     public void chatInkOnlyAffectsKnownMetadataAndComposerAndRestores() {
         FrameLayout chat = block(block(profile, 0x7f0a1523), 0x7f0a1517);

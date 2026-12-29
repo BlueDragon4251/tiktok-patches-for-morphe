@@ -150,6 +150,11 @@ final class ThemeNavigation {
             ImageView image = (ImageView) view;
             String type = image.getClass().getSimpleName();
             if ("SmartImageView".equals(type)) return;
+            // The profile title slot holds a collapsing avatar. Its placeholder isn't a
+            // BitmapDrawable yet, and tinting it would also flatten the photo loaded later.
+            if (tab == null && image.getParent() instanceof View
+                    && ((View) image.getParent()).getId() == 0x7f0a5259
+                    && !"TuxIconView".equals(type)) return;
             // Only 48.4.2's four native tabs may use raster or animated glyphs. Never tint
             // an avatar, the create button, a status badge or a bitmap in a header.
             boolean exact = tab != null && tabGlyph(tab, image);

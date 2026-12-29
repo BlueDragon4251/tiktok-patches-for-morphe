@@ -51,6 +51,7 @@ final class ThemePanelContrast {
         View host = root.findViewById(0x7f0a625f);
         if (host == null) return;
         ThemePanelContrast panel = new ThemePanelContrast(root.getContext());
+        panel.profileViews(host);
         panel.activitySettings(host);
         if (host.findViewById(0x7f0a1a66) == null) return;
         // Some builds inset the ComposeView itself, others inset an unnamed intermediate
@@ -62,6 +63,94 @@ final class ThemePanelContrast {
             content = (View) content.getParent();
         }
     }
+    // The title and list live in separate branches of the same host. The empty
+    // state replaces the entire list, including its adapter and row backgrounds.
+    private void profileViews(View host) {
+        View header = host.findViewById(0x7f0a865c);
+        if (header == null || !(header.getParent() instanceof ViewGroup)) return;
+        ViewGroup page = (ViewGroup) header.getParent();
+        View list = page.findViewById(0x7f0a9ab9);
+        View empty = page.findViewById(0x7f0a7b66);
+        boolean rows = list instanceof ViewGroup && list.isShown();
+        boolean blank = empty != null && empty.isShown() && empty.findViewById(0x7f0a3731) instanceof ImageView
+                && empty.findViewById(0x7f0a8692) instanceof TextView
+                && empty.findViewById(0x7f0a4e40) instanceof TextView;
+        if (!rows && !blank) return;
+        plane(host);
+        plane(page);
+        if (rows) {
+            backTo(list, page);
+            ViewGroup group = (ViewGroup) list;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View row = group.getChildAt(i);
+                if (row.getId() != 0x7f0a655a) continue;
+                // Keep the avatar, unread-row shape and the native relation button intact.
+                tintBacking(row);
+                caption(row, 0x7f0a9072, text);
+            }
+        }
+        if (blank) {
+            backTo(empty, page);
+            caption(empty, 0x7f0a8692, text);
+            caption(empty, 0x7f0a4e40, secondary);
+            symbol(empty, 0x7f0a3731, secondary);
+        }
+        View note = page.findViewById(0x7f0a5427);
+        if (note != null) {
+            tintBacking(note);
+            caption(note, 0x7f0a933b, text);
+            symbol(note, 0x7f0a3e3f, text);
+        }
+        systemBars(host.getRootView());
+    }
+
+    private void systemBars(View root) {
+        View nav = root.findViewById(android.R.id.navigationBarBackground);
+        if (nav != null) plane(nav);
+        ThemeEngine.updateSystemBarIconContrast(root, ThemeEngine.backgroundColor(root.getContext()), surface);
+    }
+
+    private void caption(View row, int id, int color) {
+        View label = row.findViewById(id);
+        if (label instanceof TextView && !(label instanceof EditText) && !(label instanceof Button))
+            ink((TextView) label, color);
+    }
+
+    private void symbol(View row, int id, int color) {
+        View image = row.findViewById(id);
+        if (image instanceof ImageView) glyph((ImageView) image, color);
+    }
+
+    private void backTo(View child, View parent) {
+        for (int i = 0; i < 6 && child != null && child != parent; i++) {
+            plane(child);
+            child = child.getParent() instanceof View ? (View) child.getParent() : null;
+        }
+    }
+
+    static void avatarPreview(View root) {
+        View panel = root.findViewById(0x7f0a284f);
+        if (panel == null || panel.findViewById(0x7f0a284e) == null) return;
+        View share = panel.findViewById(0x7f0a284b);
+        if (share == null || share.getParent() != panel) return;
+        ThemePanelContrast theme = new ThemePanelContrast(root.getContext());
+        theme.plane(panel);
+        theme.symbol(panel, 0x7f0a16f3, theme.text);
+        theme.plane(share);
+        theme.caption(share, 0x7f0a74d1, theme.text);
+        View list = share.findViewById(0x7f0a14fa);
+        if (list instanceof ViewGroup) {
+            theme.backTo(list, share);
+            ViewGroup items = (ViewGroup) list;
+            for (int i = 0; i < items.getChildCount(); i++) {
+                View row = items.getChildAt(i);
+                theme.tintBacking(row);
+                theme.caption(row, 0x7f0a7470, theme.text);
+            }
+        }
+        theme.systemBars(root);
+    }
+
     // Activity center uses both an embedded site and native subpages. The same Android
     // host also shows account settings, so require a matching header and its sibling.
     private void activitySettings(View host) {
@@ -170,6 +259,8 @@ final class ThemePanelContrast {
             ThemePanelContrast panel = new ThemePanelContrast(root.getContext());
             // Search can reset the same navigation inset even if Friends is off screen.
             panel.bottomInset(root);
+            View profileBar = root.findViewById(ThemeNavigation.PROFILE_HEADER);
+            if (panel.onscreen(profileBar) && root.hasWindowFocus()) panel.systemBars(root);
             // The chat and search overlays are siblings of the pager. Other pages can
             // retain thousands of views (and consume a recursive scan's visit budget).
             int[] targets = {0x7f0a1523, 0x7f0a4b47, 0x7f0a29ed, 0x7f0a2ef2, 0x7f0a2d3a, 0x7f0a2f69};
@@ -422,12 +513,53 @@ final class ThemePanelContrast {
         if (label instanceof TextView) ink((TextView) label, color);
     }
 
+    // The history and autocomplete adapters are siblings of the LIVE renderer.
+    // Bind only their native rows. Spans on 08dT carry the highlighted query.
+    private void searchRows(View body, int id) {
+        View found = body.findViewById(id);
+        if (!(found instanceof ViewGroup) || !onscreen(found)) return;
+        ViewGroup list = (ViewGroup) found;
+        plane(list);
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View item = list.getChildAt(i);
+            if (id == 0x7f0a358b) {
+                View row = item.findViewById(0x7f0a70da);
+                if (row == null) continue;
+                tintBacking(item);
+                tintBacking(row);
+                caption(row, 0x7f0a93f2, text);
+                symbol(row, 0x7f0a70a9, secondary);
+                symbol(row, 0x7f0a3e90, secondary);
+            } else if (item.getId() == 0x7f0a7ea1) {
+                tintBacking(item);
+                caption(item, 0x7f0a93f4, text);
+                View lens = item.findViewById(0x7f0a7ae1);
+                if (lens instanceof ImageView) {
+                    tintBacking(lens);
+                    glyph((ImageView) lens, text);
+                }
+                symbol(item, 0x7f0a27e3, secondary);
+            } else if (item.getId() == 0x7f0a6de3) {
+                tintBacking(item);
+                caption(item, 0x7f0a91ca, secondary);
+            }
+        }
+    }
+
     private void suggestions(View host) {
         View header = host.findViewById(0x7f0a8824);
         View list = host.findViewById(0x7f0a2f54);
         if (header == null || list == null || header.getParent() != list.getParent()) return;
         View search = header.findViewById(0x7f0a294b);
         if (search instanceof EditText) editor((EditText) search);
+        // Edge-to-edge: qgi is inset at both ends, its l95 parent paints the gaps.
+        if (host.getParent() instanceof View) {
+            View surround = (View) host.getParent();
+            if (surround.getId() == 0x7f0a2f56 && host.getHeight() < surround.getHeight()) plane(surround);
+        }
+        systemBars(host.getRootView());
+        searchRows(list, 0x7f0a358b); // me3, recent searches
+        searchRows(list, 0x7f0a69c6); // w6i, typeahead
         View live = list.findViewById(0x7f0a6d95);
         if (!(live instanceof ViewGroup) || !onscreen(live) || !ThemeEngine.isDarkUi(host.getContext())) return;
         ViewGroup items = (ViewGroup) live;
@@ -510,7 +642,7 @@ final class ThemePanelContrast {
             for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
                 if (window == owner || !window.isShown() || !window.isAttachedToWindow()
                         || !owner.getContext().getPackageName().equals(window.getContext().getPackageName())) continue;
-                if (!searchSheet(owner, window)) {
+                if (!accountSheet(window) && !searchSheet(owner, window)) {
                     shareControls(window);
                 }
             }
@@ -567,7 +699,59 @@ final class ThemePanelContrast {
         return id == 0 ? null : root.findViewById(id);
     }
 
+    // The account picker is a separate window. Match its structure, including an
+    // account row, before touching any sheet surfaces. No usernames are inspected.
+    private static boolean accountSheet(View window) {
+        View header = window.findViewById(ThemeNavigation.CONTENT);
+        if (header == null) return false;
+        View sheet = header;
+        for (int i = 0; i < 5 && !"yau".equals(name(sheet)); i++) {
+            if (!(sheet.getParent() instanceof View)) return false;
+            sheet = (View) sheet.getParent();
+        }
+        if (!(sheet instanceof ViewGroup) || !"yau".equals(name(sheet))) return false;
+        View body = named(sheet, "yax");
+        View row = body == null ? null : named(body, "ntz");
+        if (row == null || named(row, "e33") == null || !(named(row, "pcf") instanceof TextView)
+                || !(row.getParent() instanceof ViewGroup)) return false;
+        ThemePanelContrast panel = new ThemePanelContrast(window.getContext());
+        // Retain rounded corners and leave the dimmed area above if1 transparent.
+        for (View part = header; part != window && part != null; ) {
+            panel.tintBacking(part);
+            if ("if1".equals(name(part)) || !(part.getParent() instanceof View)) break;
+            part = (View) part.getParent();
+            if ("hkb".equals(name(part))) break;
+        }
+        panel.caption(header, 0x7f0a5257, panel.text);
+        View close = header.findViewById(0x7f0a5263);
+        if (close instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) close;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View control = group.getChildAt(i);
+                if (control instanceof ImageView) panel.glyph((ImageView) control, panel.text);
+            }
+        }
+        ViewGroup list = (ViewGroup) row.getParent();
+        panel.plane(body);
+        panel.plane(list);
+        int caption = named(row, "pcf").getId();
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View item = list.getChildAt(i);
+            if (item.getId() != row.getId()) continue;
+            panel.tintBacking(item);
+            panel.caption(item, caption, panel.text);
+            // The add-account vector shares its slot with the other rows' photos.
+            View image = named(item, "e33");
+            if (image instanceof ImageView
+                    && ((ImageView) image).getDrawable() instanceof android.graphics.drawable.VectorDrawable)
+                panel.icon((ImageView) image, true);
+        }
+        panel.systemBars(window);
+        return true;
+    }
+
     static void recognizeDialog(View window) {
+        if (accountSheet(window)) return;
         // Only fixed TikTok headings, no matching on recipient names or text in input fields.
         java.util.ArrayDeque<View> queue = new java.util.ArrayDeque<>();
         queue.add(window);
