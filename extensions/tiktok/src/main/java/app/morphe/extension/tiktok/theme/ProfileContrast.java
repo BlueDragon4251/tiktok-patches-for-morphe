@@ -507,7 +507,7 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
                 label((TextView) view, text, false); // profile bio and links
             } else if (scope.getId() == 0x7f0a64fe) {
                 if (id == 0x7f0a933b && view.getParent() instanceof ViewGroup
-                        && ((ViewGroup) view.getParent()).findViewById(0x7f0a1cdf) != null) {
+                        && isHighlightItem((ViewGroup) view.getParent())) {
                     // The title of a story highlight sits beside its Compose cover.
                     // tv_title is also used in unrelated cards.
                     label((TextView) view, text, false);
@@ -518,6 +518,16 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
                 }
             }
         }
+    }
+
+    private static boolean isHighlightItem(ViewGroup item) {
+        // The cover (hsd) sits immediately inside the title's sibling (hri).
+        // A recursive lookup also matches unrelated titles in the enclosing bio.
+        for (int i = 0; i < item.getChildCount(); i++) {
+            View frame = item.getChildAt(i);
+            if (frame instanceof ViewGroup && direct((ViewGroup) frame, 0x7f0a1cdf) != null) return true;
+        }
+        return false;
     }
 
     // Tint existing rounded card drawables so pressed states and corners survive.
