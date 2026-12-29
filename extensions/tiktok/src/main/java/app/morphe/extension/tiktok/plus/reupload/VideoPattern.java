@@ -43,14 +43,32 @@ final class VideoPattern {
         }
     }
 
-    // Do not keep a flat or mostly blank rendering. The temporary pixel grid is never retained.
+    static final class Sample {
+        final Frame frame;
+        final String reason;
+
+        Sample(Frame frame, String reason) {
+            this.frame = frame;
+            this.reason = reason;
+        }
+    }
+
     static Frame sample(int[] pixels, int ms) {
-        if (pixels.length != GRID * GRID) return null;
+        return inspect(pixels, ms).frame;
+    }
+
+    // Only the fingerprint or a fixed diagnostic leaves the temporary pixel grid.
+    static Sample inspect(int[] pixels, int ms) {
+        if (pixels.length != GRID * GRID) return new Sample(null, "Invalid grid.");
         int sum = 0, squares = 0, min = 255, max = 0;
         for (int y = 2; y < 10; y++) {
             for (int x = 2; x < 10; x++) {
                 int pixel = pixels[y * GRID + x];
-                if ((pixel >>> 24) < 220) return null;
+                if ((pixel >>> 24) < 220) {
+                    // TextureView.getBitmap may return the unchanged zero-filled target on failure.
+                    for (int p : pixels) if (p != 0) return new Sample(null, "Transparent video frame.");
+                    return new Sample(null, "Empty video copy.");
+                }
                 int value = luminance(pixel);
                 sum += value;
                 squares += value * value;
@@ -58,7 +76,9 @@ final class VideoPattern {
                 max = Math.max(max, value);
             }
         }
-        if (max - min < 48 || 64L * squares - (long) sum * sum < 16 * 16 * 64 * 64) return null;
+        if (max - min < 48 || 64L * squares - (long) sum * sum < 16 * 16 * 64 * 64) {
+            return new Sample(null, "Low video contrast.");
+        }
         long tone = 0L, edge = 0L;
         for (int y = 2; y < 10; y++) {
             for (int x = 2; x < 10; x++) {
@@ -69,7 +89,8 @@ final class VideoPattern {
             }
         }
         int lights = Long.bitCount(tone);
-        return lights < 7 || lights > 57 ? null : new Frame(ms, tone, edge);
+        if (lights < 7 || lights > 57) return new Sample(null, "Too little detail.");
+        return new Sample(new Frame(ms, tone, edge), null);
     }
 
     private static int luminance(int rgb) {

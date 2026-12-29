@@ -7,6 +7,7 @@ import android.graphics.Rect;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.PixelCopy;
+import android.view.Surface;
 import android.view.SurfaceView;
 import android.view.TextureView;
 import android.view.View;
@@ -36,17 +37,19 @@ public final class Reuploads {
     private static final class Session {
         final String account, id;
         final VideoPattern pattern;
-        final WeakReference<View> source;
+        WeakReference<View> source = new WeakReference<>(null);
+        WeakReference<ViewGroup> player = new WeakReference<>(null);
+        WeakReference<View> cell = new WeakReference<>(null);
         boolean pending, notified, advanced, autoSkip;
-        boolean compared;
-        int bestMatch;
+        boolean compared, switched, copied, blocked;
+        int bestMatch, attempts, candidates;
+        String reason;
         long lastAttempt = -1;
 
-        Session(String account, String id, long duration, View source) {
+        Session(String account, String id, long duration) {
             this.account = account;
             this.id = id;
             pattern = new VideoPattern(duration);
-            this.source = new WeakReference<>(source);
         }
     }
 
@@ -63,7 +66,14 @@ public final class Reuploads {
         if (s == null || !s.id.equals(BlueTools.currentVideo()) || !s.account.equals(BlueTools.account())) {
             return "Waiting for playback in a focused video with a known account.";
         }
-        return describe(s.pattern, s.source.get() != null, s.lastAttempt >= 0, s.compared, s.bestMatch);
+        View source = s.source.get();
+        String status = describe(s.pattern, source != null, s.lastAttempt >= 0, s.compared, s.bestMatch);
+        if (s.attempts == 0) return status;
+        if (s.compared) return s.switched ? status + " Used second SurfaceView after no data." : status;
+        String kind = source instanceof SurfaceView ? "SurfaceView" : source instanceof TextureView ? "TextureView" : "Detached";
+        return status + " " + kind + (s.switched ? " (second after no data)" : "")
+                + ", candidates " + (s.candidates >= 3 ? "3+" : s.candidates) + ", attempts " + s.attempts
+                + (s.reason == null ? "." : ". " + s.reason);
     }
 
     static String describe(VideoPattern pattern, boolean renderer, boolean attempted, boolean compared, int match) {
@@ -107,17 +117,23 @@ public final class Reuploads {
             }
             if (active != null && (!active.id.equals(id) || !active.account.equals(account)
                     || durationMs != active.pattern.duration)) disable();
-            if (active == null) active = new Session(account, id, durationMs, null);
+            if (active == null) active = new Session(account, id, durationMs);
             active.autoSkip = autoSkip;
             int slot = active.pattern.slot(positionMs);
             if (slot < 0 || active.pattern.frames[slot] != null || active.advanced
-                    || active.pending || active.lastAttempt == positionMs) return;
-            View source = renderer(root);
-            if (source == null) return;
-            if (source != active.source.get()) active = new Session(account, id, durationMs, source);
-            active.autoSkip = autoSkip;
+                    || active.pending || active.blocked || active.lastAttempt == positionMs) return;
+            Sources sources = sources(root);
+            if (sources == null) return;
+            if (active.lastAttempt < 0) {
+                active.source = new WeakReference<>(sources.first);
+                active.player = new WeakReference<>(sources.player);
+                active.cell = new WeakReference<>(sources.cell);
+            } else if (!sources.contains(active.cell.get(), active.player.get(), active.source.get())) {
+                active.reason = "Player or renderer changed.";
+                return;
+            }
             active.lastAttempt = positionMs;
-            sample(a, root, active, source, slot, (int) positionMs);
+            sample(a, root, active, sources, slot, (int) positionMs, SystemClock.uptimeMillis());
         } catch (RuntimeException | LinkageError unavailable) {
             disable();
         }
@@ -136,6 +152,11 @@ public final class Reuploads {
 
     // The feed holds several off-screen or preloaded cells. Refuse transitions and small previews.
     static View renderer(View root) {
+        Sources found = sources(root);
+        return found == null ? null : found.first;
+    }
+
+    static Sources sources(View root) {
         // A detail player can be stacked above another pager with identical IDs.
         // Never fall through to a background feed when the visible detail surface is still loading.
         View detail = detailFeed(root);
@@ -143,7 +164,7 @@ public final class Reuploads {
             if (profileCovers(detail)) return null;
             return fromPager(root, detail.findViewById(FEED_48.wrapper), FEED_48);
         }
-        View source = fromPager(root, root.findViewById(FEED_48.wrapper), FEED_48);
+        Sources source = fromPager(root, root.findViewById(FEED_48.wrapper), FEED_48);
         if (source != null) return source;
         source = fromPager(root, root.findViewById(FEED_46.wrapper), FEED_46);
         if (source != null) return source;
@@ -183,7 +204,7 @@ public final class Reuploads {
         return false;
     }
 
-    private static View fromPager(View root, View wrapper, FeedIds ids) {
+    private static Sources fromPager(View root, View wrapper, FeedIds ids) {
         if (wrapper == null || !wrapper.isShown() || wrapper.getAlpha() < .95f) return null;
         View pager = wrapper.findViewById(ids.pager);
         if (!(pager instanceof ViewGroup) || pager.getAlpha() < .95f
@@ -202,51 +223,122 @@ public final class Reuploads {
                     || (measured && cell.findViewById(0x7f0a8843) == null)) continue;
             View slot = cell.findViewById(ids.player);
             if (slot instanceof ViewGroup && slot.getAlpha() >= .95f) {
-                return surface((ViewGroup) slot, pager, 4, bounds);
+                Sources result = new Sources(cell, (ViewGroup) slot);
+                collect(result, result.player, pager, 4, bounds);
+                return result.first == null ? null : result;
             }
         }
         return null;
     }
 
-    private static View surface(ViewGroup group, View wrapper, int depth, Rect bounds) {
-        for (int i = 0; i < group.getChildCount(); i++) {
+    // Keep references only for this copy. Never search another cell, pager or window on a readback error.
+    static final class Sources {
+        final View cell;
+        final ViewGroup player;
+        View first, second;
+        int count;
+
+        Sources(View cell, ViewGroup player) {
+            this.cell = cell;
+            this.player = player;
+        }
+
+        boolean contains(View expectedCell, ViewGroup expectedPlayer, View source) {
+            return cell == expectedCell && player == expectedPlayer && source != null && (source == first || source == second);
+        }
+
+        SurfaceView alternative(Sources fresh, View source, int result, boolean copied, boolean switched) {
+            if (result != PixelCopy.ERROR_SOURCE_NO_DATA || copied || switched || source != first
+                    || !(first instanceof SurfaceView) || !(second instanceof SurfaceView)
+                    || count != 2 || fresh == null || fresh.count != 2 || fresh.cell != cell || fresh.player != player
+                    || fresh.first != first || fresh.second != second) return null;
+            return (SurfaceView) second;
+        }
+    }
+
+    private static void collect(Sources out, ViewGroup group, View wrapper, int depth, Rect bounds) {
+        for (int i = 0; i < group.getChildCount() && out.count < 3; i++) {
             View v = group.getChildAt(i);
             if (!v.isShown() || v.getAlpha() < .95f || !v.getGlobalVisibleRect(bounds)
                     || bounds.width() < wrapper.getWidth() * .65f || bounds.height() < wrapper.getHeight() * .20f) continue;
-            if (v instanceof SurfaceView || v instanceof TextureView) return v;
-            if (depth > 1 && v instanceof ViewGroup) {
-                View result = surface((ViewGroup) v, wrapper, depth - 1, bounds);
-                if (result != null) return result;
+            if (v instanceof SurfaceView || v instanceof TextureView) {
+                if (out.count == 0) out.first = v;
+                if (out.count == 1) out.second = v;
+                out.count++;
+            } else if (depth > 1 && v instanceof ViewGroup) {
+                collect(out, (ViewGroup) v, wrapper, depth - 1, bounds);
             }
         }
-        return null;
     }
 
-    private static void sample(Activity a, View root, Session s, View source, int slot, int ms) {
+    static String copyError(int result) {
+        switch (result) {
+            case PixelCopy.ERROR_SOURCE_NO_DATA: return "No queued video frames.";
+            case PixelCopy.ERROR_SOURCE_INVALID: return "Invalid or protected source.";
+            case PixelCopy.ERROR_TIMEOUT: return "Video copy timed out.";
+            case PixelCopy.ERROR_DESTINATION_INVALID: return "Invalid copy destination.";
+            default: return "Video copy failed.";
+        }
+    }
+
+    private static void sample(Activity a, View root, Session s, Sources sources, int slot, int ms, long now) {
+        View source = s.source.get();
+        s.candidates = sources.count;
+        s.attempts++;
         int n = VideoPattern.GRID;
         Bitmap tiny = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
-        long now = SystemClock.uptimeMillis();
         boolean requested = false;
         try {
             if (source instanceof TextureView) {
                 TextureView texture = (TextureView) source;
-                if (texture.isAvailable() && texture.getBitmap(tiny) == tiny) accept(a, root, s, slot, ms, tiny, now);
+                if (!texture.isAvailable()) s.reason = "Texture unavailable.";
+                else if (texture.getBitmap(tiny) != tiny) s.reason = "Texture copy failed.";
+                else accept(a, root, s, slot, ms, tiny, now);
             } else if (source instanceof SurfaceView && source.getHandler() != null) {
                 SurfaceView video = (SurfaceView) source;
-                if (!video.getHolder().getSurface().isValid()) return;
+                Surface surface = video.getHolder().getSurface();
+                if (surface == null || !surface.isValid()) {
+                    s.reason = "Surface not ready.";
+                    return;
+                }
                 s.pending = true;
-                PixelCopy.request(video.getHolder().getSurface(), tiny, result -> {
+                s.reason = "Video copy pending.";
+                PixelCopy.request(surface, tiny, result -> {
                     s.pending = false;
                     try {
-                        if (result == PixelCopy.SUCCESS) accept(a, root, s, slot, ms, tiny, now);
-                    } catch (RuntimeException ignored) {
-                        // Surface or activity disappeared during the copy.
+                        if (s != active) return;
+                        if (result == PixelCopy.SUCCESS) {
+                            s.copied = true;
+                            accept(a, root, s, slot, ms, tiny, now);
+                            return;
+                        }
+                        s.reason = copyError(result);
+                        if (result == PixelCopy.ERROR_SOURCE_INVALID) s.blocked = true;
+                        // The A56 player can keep an empty SurfaceView ahead of its live sibling.
+                        // Retry once within the same landmark, only if both views still belong to this player.
+                        if (result != PixelCopy.ERROR_SOURCE_NO_DATA || !surface.isValid()
+                                || surface != video.getHolder().getSurface() || SystemClock.uptimeMillis() - now > 450) return;
+                        Sources fresh = currentSources(a, root, s);
+                        SurfaceView other = sources.alternative(fresh, source, result, s.copied, s.switched);
+                        if (other == null || other.getHandler() == null) return;
+                        Surface next = other.getHolder().getSurface();
+                        if (next == null || next == surface || !next.isValid()) return;
+                        s.switched = true;
+                        s.source = new WeakReference<>(other);
+                        sample(a, root, s, fresh, slot, ms, now);
+                    } catch (RuntimeException | LinkageError unavailable) {
+                        s.reason = "Video copy interrupted.";
                     } finally {
                         dispose(tiny);
                     }
                 }, source.getHandler());
                 requested = true;
+            } else {
+                s.reason = "Renderer detached.";
             }
+        } catch (RuntimeException | LinkageError unavailable) {
+            s.pending = false;
+            s.reason = "Renderer read failed.";
         } finally {
             if (!requested) dispose(tiny);
         }
@@ -257,20 +349,29 @@ public final class Reuploads {
         bitmap.recycle();
     }
 
-    private static boolean current(Activity a, View root, Session s) {
-        View source = s.source.get();
-        return s == active && !s.advanced && source != null && allowed(a, root)
-                && s.id.equals(BlueTools.currentVideo()) && s.account.equals(BlueTools.account())
-                && renderer(root) == source;
+    private static Sources currentSources(Activity a, View root, Session s) {
+        if (s != active || s.advanced || !allowed(a, root)
+                || !s.id.equals(BlueTools.currentVideo()) || !s.account.equals(BlueTools.account())) return null;
+        Sources fresh = sources(root);
+        return fresh != null && fresh.contains(s.cell.get(), s.player.get(), s.source.get()) ? fresh : null;
     }
 
     private static void accept(Activity a, View root, Session s, int slot, int ms, Bitmap tiny, long now) {
-        if (SystemClock.uptimeMillis() - now > 450 || !current(a, root, s)) return;
+        if (SystemClock.uptimeMillis() - now > 450) {
+            s.reason = "Video copy arrived late.";
+            return;
+        }
+        if (currentSources(a, root, s) == null) {
+            s.reason = "Player or focus changed.";
+            return;
+        }
         int n = VideoPattern.GRID;
         int[] pixels = new int[n * n];
         try {
             tiny.getPixels(pixels, 0, n, 0, 0, n, n);
-            s.pattern.frames[slot] = VideoPattern.sample(pixels, ms);
+            VideoPattern.Sample sample = VideoPattern.inspect(pixels, ms);
+            s.pattern.frames[slot] = sample.frame;
+            s.reason = sample.reason;
         } finally {
             Arrays.fill(pixels, 0);
         }
@@ -285,7 +386,7 @@ public final class Reuploads {
                 s.bestMatch = Math.max(s.bestMatch, match);
                 if (match == VideoPattern.NONE) return;
                 try {
-                    if (SystemClock.uptimeMillis() - now > 1500 || !current(a, root, s)) return;
+                    if (SystemClock.uptimeMillis() - now > 1500 || currentSources(a, root, s) == null) return;
                     s.advanced = match == VideoPattern.STRONG && s.autoSkip && advance(s.source.get());
                     if (s.advanced || !s.notified) {
                         s.notified = true;

@@ -3,6 +3,8 @@ package app.morphe.extension.tiktok.plus.reupload;
 import android.app.Activity;
 import android.content.Context;
 import android.os.Bundle;
+import android.view.PixelCopy;
+import android.view.SurfaceView;
 import android.view.TextureView;
 import android.view.View;
 import android.view.WindowManager;
@@ -95,6 +97,22 @@ public class ReuploadsTest {
         assertNull(Reuploads.detailFeed(root));
     }
 
+    @Test public void distinguishesReadbackFailuresFromRejectedVideoFrames() {
+        assertTrue(Reuploads.copyError(PixelCopy.ERROR_SOURCE_NO_DATA).contains("queued"));
+        assertTrue(Reuploads.copyError(PixelCopy.ERROR_SOURCE_INVALID).contains("protected"));
+        assertTrue(Reuploads.copyError(PixelCopy.ERROR_TIMEOUT).contains("timed out"));
+        assertTrue(Reuploads.copyError(PixelCopy.ERROR_DESTINATION_INVALID).contains("destination"));
+        int[] empty = new int[144];
+        assertTrue(VideoPattern.inspect(empty, 500).reason.contains("Empty"));
+        Arrays.fill(empty, 0xff101010);
+        assertTrue(VideoPattern.inspect(empty, 500).reason.contains("contrast"));
+        empty[78] = 0;
+        assertTrue(VideoPattern.inspect(empty, 500).reason.contains("Transparent"));
+        empty[78] = 0xffffffff;
+        assertTrue(VideoPattern.inspect(empty, 500).reason.contains("detail"));
+        assertNull(VideoPattern.inspect(image(5, 0), 500).reason);
+    }
+
     @Test public void rejectsFlatTransparentAndStaticContent() {
         int[] plain = new int[144];
         Arrays.fill(plain, 0xff808080);
@@ -174,6 +192,69 @@ public class ReuploadsTest {
             calls++;
             return true;
         }
+    }
+
+    private static final class VideoViewCellRootView extends FrameLayout {
+        VideoViewCellRootView(Context c) { super(c); }
+    }
+
+    private static void layout(FrameLayout root) {
+        int exact = View.MeasureSpec.EXACTLY;
+        root.measure(View.MeasureSpec.makeMeasureSpec(200, exact), View.MeasureSpec.makeMeasureSpec(250, exact));
+        root.layout(0, 0, 200, 250);
+    }
+
+    @Test public void emptySurfaceCanYieldOnlyToTheSameRevalidatedPlayerOnce() {
+        Activity a = Robolectric.buildActivity(Activity.class).setup().get();
+        FrameLayout root = new FrameLayout(a);
+        a.setContentView(root);
+        VerticalViewPager pager = new VerticalViewPager(a);
+        pager.setId(0x7f0a9b0f);
+        add(root, 0x7f0a9a2c).addView(pager);
+        VideoViewCellRootView cell = new VideoViewCellRootView(a);
+        cell.setId(0x7f0a9a4f);
+        pager.addView(cell);
+        add(cell, 0x7f0a8843).addView(new SurfaceView(a)); // outside player
+        FrameLayout player = add(cell, 0x7f0a5c76);
+        SurfaceView first = new SurfaceView(a), second = new SurfaceView(a);
+        player.addView(first);
+        add(player, 123).addView(second);
+        layout(root);
+        Reuploads.Sources before = Reuploads.sources(root);
+        assertNotNull(before);
+        assertEquals(2, before.count);
+        assertSame(first, before.first);
+        Reuploads.Sources fresh = Reuploads.sources(root);
+        int empty = PixelCopy.ERROR_SOURCE_NO_DATA;
+        assertSame(second, before.alternative(fresh, first, empty, false, false));
+        assertTrue(fresh.contains(cell, player, second));
+        assertFalse(fresh.contains(root, player, second));
+        assertFalse(fresh.contains(cell, root, second));
+        for (int result : new int[]{PixelCopy.SUCCESS, PixelCopy.ERROR_SOURCE_INVALID,
+                PixelCopy.ERROR_UNKNOWN, PixelCopy.ERROR_TIMEOUT, PixelCopy.ERROR_DESTINATION_INVALID}) {
+            assertNull(before.alternative(fresh, first, result, false, false));
+        }
+        assertNull(before.alternative(fresh, first, empty, true, false));
+        assertNull(before.alternative(fresh, first, empty, false, true));
+        assertNull(before.alternative(fresh, second, empty, false, false));
+        assertNull(before.alternative(null, first, empty, false, false));
+        second.setVisibility(View.INVISIBLE);
+        assertNull(before.alternative(Reuploads.sources(root), first, empty, false, false));
+        player.addView(new SurfaceView(a));
+        layout(root);
+        assertNull(before.alternative(Reuploads.sources(root), first, empty, false, false));
+        second.setVisibility(View.VISIBLE);
+        layout(root);
+        Reuploads.Sources ambiguous = Reuploads.sources(root);
+        assertEquals(3, ambiguous.count);
+        assertNull(ambiguous.alternative(ambiguous, first, empty, false, false));
+        player.removeViewAt(2);
+        second.setVisibility(View.GONE);
+        player.addView(new TextureView(a));
+        layout(root);
+        Reuploads.Sources mixed = Reuploads.sources(root);
+        assertEquals(2, mixed.count);
+        assertNull(mixed.alternative(mixed, first, empty, false, false));
     }
 
     @Test public void advancesOnlyMatchingFeedPagerAndRenderer() {
