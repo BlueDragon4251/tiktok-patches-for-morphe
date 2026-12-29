@@ -158,7 +158,7 @@ public final class SocialTools {
         return rid;
     }
 
-    private static View find(View root, String id) {
+    static View find(View root, String id) {
         if (root == null) return null;
         int rid = resourceId(root, id);
         return rid == 0 ? null : root.findViewById(rid);
@@ -242,7 +242,10 @@ public final class SocialTools {
                 View input = find(comments, "kah");
                 if (!visible(input)) input = find(comments, "gxq");
                 if (visible(input)) {
-                    identity(input);
+                    View column = find(comments, "qb_");
+                    View tabs = find(column, "tab_layout");
+                    View header = visible(tabs) && visible(find(column, "h0g")) ? tabs : null;
+                    badge(input, GuardBadge.IDENTITY, options.alias, owner, header);
                     if (options.comment) {
                         budget = 65;
                         locateAction(input, false, false, 0);
@@ -285,8 +288,9 @@ public final class SocialTools {
             if (!visible(panel)) return false;
             View toolbar = find(find(panel, "ykk"), "yki");
             if (!visible(editor) || !visible(toolbar)) return false;
-            identity(panel);
             View send = find(toolbar, "fgb");
+            badge(panel, GuardBadge.IDENTITY, options.alias, owner,
+                    send != null && send.getParent() == toolbar ? toolbar : null);
             if (options.comment && send != null) {
                 confirm(send, "comment:" + video, false);
             }
@@ -371,17 +375,21 @@ public final class SocialTools {
         }
 
         private void badge(View target, int kind, String label, String scope) {
+            badge(target, kind, label, scope, null);
+        }
+
+        private void badge(View target, int kind, String label, String scope, View commentBar) {
             for (int i = BADGES.size() - 1; i >= 0; i--) {
                 GuardBadge old = BADGES.get(i).get();
                 if (old == null || old.getParent() == null) BADGES.remove(i);
-                else if (old.target == target && old.getParent() == root
+                else if (old.target == target && old.getParent() == root && old.commentBar == commentBar
                         && old.matches(kind, label, options.alias, scope, options.color)) {
                     retained.add(old);
                     return;
                 }
             }
             GuardBadge badge = new GuardBadge(root.getContext(), target, kind,
-                    label, options.alias, owner, scope, options.color);
+                    label, options.alias, owner, scope, options.color, commentBar);
             badge.install(root);
             BADGES.add(new WeakReference<>(badge));
             retained.add(badge);

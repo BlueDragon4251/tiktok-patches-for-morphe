@@ -9,6 +9,7 @@ import android.graphics.RectF;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.Toast;
@@ -22,12 +23,13 @@ import app.morphe.extension.tiktok.plus.BlueTools;
  */
 final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
     static final int CONFIRM = 0, IDENTITY = 1, HISTORY = 2, REPEAT = 3;
-    final View target;
+    final View target, commentBar;
     final int kind;
     private final String label, identity, account, scope;
     private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final Rect clip = new Rect();
+    private final Rect part = new Rect(), gap = new Rect();
     private final int[] origin = new int[2];
     private final float dp;
     private final int background;
@@ -35,8 +37,14 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
 
     GuardBadge(Context context, View target, int kind, String label, String identity,
                String account, String scope, int color) {
+        this(context, target, kind, label, identity, account, scope, color, null);
+    }
+
+    GuardBadge(Context context, View target, int kind, String label, String identity,
+               String account, String scope, int color, View commentBar) {
         super(context);
         this.target = target;
+        this.commentBar = commentBar;
         this.kind = kind;
         this.label = label;
         this.identity = identity;
@@ -142,10 +150,69 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
         if (getVisibility() != desired) setVisibility(desired);
     }
 
+    // Reserve the gap between the toolbar icons and the (possibly disabled)
+    // send arrow. Never place the expanded alias above the emoji strip.
+    private boolean toolbarGap() {
+        if (!(commentBar instanceof ViewGroup) || !commentBar.isShown()
+                || commentBar.getRootView() != getRootView()
+                || !commentBar.getGlobalVisibleRect(gap) || !gap.intersect(clip)) return false;
+        ViewGroup row = (ViewGroup) commentBar;
+        View spacer = SocialTools.find(row, "v_spacer");
+        View send = SocialTools.find(row, "fgb");
+        if (send == null || send.getParent() != row || !send.getGlobalVisibleRect(part)) return false;
+        boolean right = part.centerX() >= gap.centerX();
+        if (right) gap.right = Math.min(gap.right, part.left);
+        else gap.left = Math.max(gap.left, part.right);
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View child = row.getChildAt(i);
+            if (child == spacer && !child.isClickable() && !child.isLongClickable()
+                    && !(child instanceof ViewGroup)) continue;
+            if (child.getVisibility() != VISIBLE || !child.getGlobalVisibleRect(part)
+                    || !Rect.intersects(gap, part)) continue;
+            if (right) gap.left = Math.max(gap.left, part.right);
+            else gap.right = Math.min(gap.right, part.left);
+        }
+        gap.inset(Math.round(3 * dp), 0);
+        return !gap.isEmpty();
+    }
+
+    // Only use the leading margin of a recognized, centered comment tab.
+    // Unknown headers keep the ordinary identity anchor.
+    private boolean headerGap() {
+        if (!commentBar.isShown() || commentBar.getRootView() != getRootView()
+                || !commentBar.getGlobalVisibleRect(gap) || gap.bottom >= clip.top
+                || gap.height() > 72 * dp) return false;
+        View branch = commentBar;
+        if (gap.width() > clip.width() * .65f) {
+            View title = commentBar.findViewById(android.R.id.text1);
+            if (title == null || !title.isShown() || !title.getGlobalVisibleRect(gap)) return false;
+            branch = title;
+        }
+        if (Math.abs(gap.centerX() - clip.centerX()) > clip.width() / 8) return false;
+        gap.right = gap.left - Math.round(6 * dp);
+        gap.left = clip.left + Math.round(6 * dp);
+        if (gap.isEmpty()) return false;
+        for (int i = 0; i < 6 && branch.getParent() instanceof ViewGroup; i++) {
+            ViewGroup group = (ViewGroup) branch.getParent();
+            if (group.isClickable() || group.isLongClickable() || group.getChildCount() > 20) return false;
+            for (int j = 0; j < group.getChildCount(); j++) {
+                View sibling = group.getChildAt(j);
+                if (sibling != branch && sibling.getVisibility() == VISIBLE
+                        && sibling.getGlobalVisibleRect(part) && Rect.intersects(gap, part)) return false;
+            }
+            if (group.getGlobalVisibleRect(part) && part.contains(gap)) return true;
+            branch = group;
+        }
+        return false;
+    }
+
     private boolean place() {
         if (!(getParent() instanceof FrameLayout) || !target.isAttachedToWindow()
                 || target.getRootView() != getRootView() || !target.isShown()
                 || !target.getGlobalVisibleRect(clip)) return false;
+        boolean header = commentBar != null && SocialTools.find(commentBar, "tab_layout") == commentBar;
+        boolean inGap = commentBar != null && (header ? headerGap() : toolbarGap());
+        if (commentBar != null && !header && !inGap) return false;
         FrameLayout host = (FrameLayout) getParent();
         host.getLocationInWindow(origin);
         clip.offset(-origin[0], -origin[1]);
@@ -156,9 +223,17 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
             height = (int) (18 * dp);
             width = Math.min((int) Math.ceil(ink.measureText(label) + 10 * dp),
                     kind == HISTORY ? clip.width() : host.getWidth());
-            x = Math.max(0, Math.min(clip.centerX() - width / 2, host.getWidth() - width));
-            y = kind == HISTORY ? clip.top :
-                    (clip.top >= height + 26 * dp ? clip.top - height : clip.bottom);
+            if (inGap && gap.height() >= height && gap.width() >= width * .75f) {
+                width = Math.min(width, gap.width());
+                x = gap.left - origin[0] + (gap.width() - width) / 2;
+                y = gap.top - origin[1] + (gap.height() - height) / 2;
+            } else if (commentBar != null && !header) {
+                return false;
+            } else {
+                x = Math.max(0, Math.min(clip.centerX() - width / 2, host.getWidth() - width));
+                y = kind == HISTORY ? clip.top :
+                        (clip.top >= height + 26 * dp ? clip.top - height : clip.bottom);
+            }
         }
         if (width <= 0 || height <= 0) return false;
         if (!(getLayoutParams() instanceof FrameLayout.LayoutParams)) return false;

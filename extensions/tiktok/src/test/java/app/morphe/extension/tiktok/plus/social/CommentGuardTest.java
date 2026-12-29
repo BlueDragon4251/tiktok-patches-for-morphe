@@ -100,6 +100,65 @@ public final class CommentGuardTest {
         assertSame(panel, badge(screen, GuardBadge.IDENTITY).target);
     }
 
+    private void position(View view, int left, int top, int width, int height) {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, height);
+        lp.leftMargin = left;
+        lp.topMargin = top;
+        view.setLayoutParams(lp);
+    }
+
+    @Test public void expandedAliasUsesTheGapBesideSendAndAvoidsEveryButton() {
+        View icons = add(toolbar, "ofa", new Button(activity));
+        View spacer = add(toolbar, "v_spacer", new View(activity));
+        position(toolbar, 0, 170, 300, 58);
+        position(icons, 0, 0, 100, 58);
+        position(spacer, 100, 0, 150, 58);
+        position(send, 250, 0, 50, 58);
+        send.setEnabled(false);
+        layoutRoot();
+        SocialTools.Session screen = scan();
+        GuardBadge alias = badge(screen, GuardBadge.IDENTITY);
+        layoutRoot();
+        alias.onPreDraw();
+        assertEquals(View.VISIBLE, alias.getVisibility());
+        assertTrue(alias.getWidth() > 1);
+        assertTrue(alias.getX() >= 100 && alias.getX() + alias.getWidth() <= 250);
+        assertTrue(alias.getY() >= 170 && alias.getY() + alias.getHeight() <= 228);
+        assertFalse(alias.isClickable());
+        assertFalse(alias.isFocusable());
+        assertSame(send, badge(screen, GuardBadge.CONFIRM).target);
+        spacer.setClickable(true);
+        alias.onPreDraw();
+        assertEquals(View.INVISIBLE, alias.getVisibility());
+        spacer.setClickable(false);
+        alias.onPreDraw();
+        assertEquals(View.VISIBLE, alias.getVisibility());
+    }
+
+    @Test public void collapsedAliasUsesOnlyAnUnoccupiedHeaderMargin() {
+        panel.setVisibility(View.GONE);
+        FrameLayout column = group((FrameLayout) collapsed.getParent(), "qb_");
+        FrameLayout header = group(column, "h0g");
+        View tabs = group(header, "tab_layout");
+        position(collapsed, 0, 180, 300, 58);
+        position(header, 0, 36, 300, 44);
+        position(tabs, 115, 0, 70, 44);
+        layoutRoot();
+        GuardBadge alias = badge(scan(), GuardBadge.IDENTITY);
+        layoutRoot();
+        alias.onPreDraw();
+        assertEquals(View.VISIBLE, alias.getVisibility());
+        assertTrue(alias.getX() >= 0 && alias.getX() + alias.getWidth() < 115);
+        assertTrue(alias.getY() >= 36 && alias.getY() + alias.getHeight() <= 80);
+        View action = add(header, "icon", new Button(activity));
+        position(action, 0, 0, 100, 44);
+        layoutRoot();
+        alias.onPreDraw();
+        assertEquals(View.VISIBLE, alias.getVisibility());
+        assertTrue(alias.getY() > 80);
+        assertFalse(alias.isClickable());
+    }
+
     @Test public void disabledSendIsMeasuredAndCoveredOnFirstEnabledDrawWithoutRescan() {
         int[] clicks = {0};
         send.setOnClickListener(v -> clicks[0]++);
