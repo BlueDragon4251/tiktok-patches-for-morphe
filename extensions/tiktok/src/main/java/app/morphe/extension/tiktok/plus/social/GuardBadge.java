@@ -65,7 +65,26 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
     private boolean requiresConfirmation() { return kind == CONFIRM || kind == REPEAT; }
 
     private void rearm() {
+        // An older timer must not shorten a later confirmation.
+        if (SystemClock.uptimeMillis() < releaseAt) return;
+        releaseAt = 0;
         if (getParent() != null && place()) setVisibility(VISIBLE);
+    }
+
+    void recipientRebound(View row) {
+        if (releaseAt == 0) return;
+        // A post-save send button may be nested inside the recycled row.
+        View view = target;
+        while (view != null) {
+            if (view == row) {
+                releaseAt = 0;
+                // The holder may be mid-layout. Pre-draw updates its bounds.
+                setVisibility(VISIBLE);
+                return;
+            }
+            android.view.ViewParent parent = view.getParent();
+            view = parent instanceof View ? (View) parent : null;
+        }
     }
 
     boolean matches(int kind, String text, String alias, String scope, int color) {

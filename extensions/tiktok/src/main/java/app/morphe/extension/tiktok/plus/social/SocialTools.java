@@ -53,12 +53,30 @@ public final class SocialTools {
         ShareContacts.clear();
         owner = null;
         app = null;
+        resetOptions();
+    }
+
+    // Editing preferences does not end a share session. The visible holder may
+    // never bind again, and a native success can still be in flight.
+    static void optionsChanged() {
+        resetOptions();
+        BlueTools.scheduleScreen();
+    }
+
+    private static void resetOptions() {
         options = null;
         for (WeakReference<GuardBadge> entry : BADGES) {
             GuardBadge badge = entry.get();
             if (badge != null) badge.remove();
         }
         BADGES.clear();
+    }
+
+    static void recipientRebound(View row) {
+        for (WeakReference<GuardBadge> entry : BADGES) {
+            GuardBadge badge = entry.get();
+            if (badge != null) badge.recipientRebound(row);
+        }
     }
 
     /** Called only by the installed share patch at verified IMContact bind sites. */
@@ -111,12 +129,7 @@ public final class SocialTools {
                 disable();
                 return;
             }
-            if (!account.equals(owner)) {
-                if (owner != null) disable();
-                owner = account;
-                app = activity.getApplicationContext();
-                options = new SocialOptions(activity, owner);
-            }
+            useAccount(activity, account);
             if (history) ShareLedger.prune(app, System.currentTimeMillis());
             Session screen = new Session((FrameLayout) root, history, guard, BlueTools.currentVideo());
             try {
@@ -125,6 +138,15 @@ public final class SocialTools {
                 screen.finish();
             }
         } catch (RuntimeException | LinkageError ignored) { }
+    }
+
+    static void useAccount(Context context, String account) {
+        if (!account.equals(owner)) {
+            if (owner != null) disable();
+            owner = account;
+            app = context.getApplicationContext();
+        }
+        if (options == null) options = new SocialOptions(context, owner);
     }
 
     private static View find(View root, String id) {
@@ -266,27 +288,26 @@ public final class SocialTools {
             }
         }
 
-        private void recipient(View row, View button, boolean postSave) {
+        void recipient(View row, View button, boolean postSave) {
             if (!rows.add(row)) return;
-            String recipient = null;
             // Only the post-download list is inherently a video share. The
             // regular share sheet also handles profiles, music and links.
             String video = ShareContacts.video(row, postSave ? this.video : "");
             if (guard && shareTitle == null) shareTitle = row;
+            // Guard must track the recipient even without history or a video ID.
+            boolean track = history && ShareLedger.valid(video);
+            Object model = track || (guard && options.share) ? ShareContacts.bound(row) : null;
+            String recipient = ShareContacts.id(model);
             boolean duplicate = false;
-            if (history && ShareLedger.valid(video)) {
-                Object model = ShareContacts.bound(row);
-                recipient = ShareContacts.id(model);
-                if (recipient != null) {
-                    PENDING.observe(model, owner, video, recipient, SystemClock.uptimeMillis());
-                    long now = System.currentTimeMillis();
-                    long when = ShareLedger.last(app, owner, video, recipient, now);
-                    if (when != 0) {
-                        badge(row, GuardBadge.HISTORY, ShareLedger.relative(when, now),
-                                video + "/" + recipient);
-                        duplicate = options.warn;
-                        if (row.isSelected() || row.isActivated()) duplicateSelected |= duplicate;
-                    }
+            if (track && recipient != null) {
+                PENDING.observe(model, owner, video, recipient, SystemClock.uptimeMillis());
+                long now = System.currentTimeMillis();
+                long when = ShareLedger.last(app, owner, video, recipient, now);
+                if (when != 0) {
+                    badge(row, GuardBadge.HISTORY, ShareLedger.relative(when, now),
+                            video + "/" + recipient);
+                    duplicate = options.warn;
+                    if (row.isSelected() || row.isActivated()) duplicateSelected |= duplicate;
                 }
             }
             if (button != null && visible(button) && button.isEnabled()) {

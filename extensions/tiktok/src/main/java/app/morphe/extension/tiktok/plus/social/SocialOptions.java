@@ -115,7 +115,7 @@ final class SocialOptions {
                             .putBoolean(saved.prefix + "comment", comment.isChecked())
                             .putBoolean(saved.prefix + "post", post.isChecked())
                             .putBoolean(saved.prefix + "warn", warn.isChecked()).apply();
-                    SocialTools.disable();
+                    SocialTools.optionsChanged();
                 }).show();
     }
 }

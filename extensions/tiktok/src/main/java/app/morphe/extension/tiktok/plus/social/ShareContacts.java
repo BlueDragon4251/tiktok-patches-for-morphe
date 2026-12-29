@@ -32,6 +32,8 @@ final class ShareContacts {
             Object item = holder instanceof View ? holder : holder.getClass().getField("itemView").get(holder);
             if (!(item instanceof View)) return;
             View row = (View) item;
+            // Revoke an old release synchronously, including unrecognized replacements.
+            SocialTools.recipientRebound(row);
             VIDEOS.remove(row);
             if (id(contact) == null) {
                 BOUND.remove(row);
