@@ -31,11 +31,19 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
     private static volatile SharedPreferences prefs;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final List<WeakReference<Object>> panels = new ArrayList<>();
+    private static final java.util.WeakHashMap<Object, WeakReference<View>> roots = new java.util.WeakHashMap<>();
     private static WeakReference<Activity> foreground = new WeakReference<>(null);
     private static volatile String video = "";
     private static volatile long position, duration, lastProgress;
-    private static String previousAccount = "";
-    private static boolean initialized;
+    private static volatile String previousAccount = "";
+    private static volatile int epoch;
+    private static final java.util.ArrayDeque<List<?>> batches = new java.util.ArrayDeque<>();
+    private static boolean scanPosted;
+    private static boolean framePending;
+    private static WeakReference<Object> lastBatch = new WeakReference<>(null);
+    private static int lastSize;
+    private static long lastBatchTime;
+    private static boolean initialized, sessionStarted;
     private static long nextScan;
     private static final Runnable POLL = BlueTools::poll;
 
@@ -80,6 +88,7 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
         int changed = active ^ bits;
         active = bits;
         if (changed == 0) return;
+        if ((changed & bit("series")) != 0) cancelBatches();
         MAIN.post(() -> {
             if ((changed & (bit("share") | bit("guard"))) != 0) SocialTools.disable();
             if ((changed & (bit("search") | bit("series"))) != 0) VideoTools.clear(null);
@@ -133,6 +142,17 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
         return value != null ? value : invoke(panel, "LJII");
     }
 
+    public static void panelCreated(Object panel, View root) {
+        if (panel == null || root == null || Looper.myLooper() != Looper.getMainLooper()) return;
+        roots.put(panel, new WeakReference<>(root));
+        panel(panel);
+    }
+
+    private static Object playerRoot(Object panel) {
+        WeakReference<View> bound = roots.get(panel);
+        return bound != null ? bound.get() : invoke(panel, "getView");
+    }
+
     public static void panel(Object panel) {
         if (panel == null || Looper.myLooper() != Looper.getMainLooper()) return;
         for (int i = panels.size() - 1; i >= 0; i--) {
@@ -151,14 +171,46 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
         lastProgress = SystemClock.elapsedRealtime();
     }
 
-    public static void batch(Object values) {
+    private static synchronized void cancelBatches() {
+        epoch++;
+        batches.clear();
+        lastBatch.clear();
+    }
+
+    private static void drainBatch() {
+        List<?> items;
+        int session;
+        synchronized (BlueTools.class) {
+            items = batches.pollFirst();
+            session = epoch;
+            if (items == null) { scanPosted = false; return; }
+        }
+        scanPart(items, 0, session);
+    }
+
+    private static void scanPart(List<?> items, int from, int session) {
+        if (session != epoch || !enabled("series")) { MAIN.post(BlueTools::drainBatch); return; }
+        int end = Math.min(from + 8, items.size());
+        VideoTools.onBatch(items.subList(from, end));
+        if (end < items.size()) MAIN.postDelayed(() -> scanPart(items, end, session), 16);
+        else MAIN.post(BlueTools::drainBatch);
+    }
+
+    public static synchronized void batch(Object values) {
         if (!enabled("series") || !(values instanceof List)) return;
         try {
             List<?> list = (List<?>) values;
-            if (list.isEmpty()) return;
-            List<?> copy = new ArrayList<>(list.subList(0, Math.min(128, list.size())));
-            String session = previousAccount;
-            MAIN.post(() -> { if (session.equals(previousAccount)) VideoTools.onBatch(copy); });
+            int size = list.size();
+            if (size == 0) return;
+            long time = SystemClock.elapsedRealtime();
+            if (list == lastBatch.get() && size == lastSize && time - lastBatchTime < 2000) return;
+            lastBatch = new WeakReference<>(values);
+            lastBatchTime = time;
+            lastSize = size;
+            List<?> copy = new ArrayList<>(list.subList(Math.max(0, size - 128), size));
+            if (batches.size() >= 4) batches.removeFirst();
+            batches.addLast(copy);
+            if (!scanPosted) { scanPosted = true; MAIN.post(BlueTools::drainBatch); }
         } catch (RuntimeException | LinkageError ignored) {}
     }
 
@@ -178,17 +230,33 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
             if (panel == null || !video.equals(invoke(panelAweme(panel), "getAid"))) continue;
             Object host = invoke(panel, "getActivity");
             if (host != null && host != activity) continue;
-            Object root = invoke(panel, "getView");
+            Object root = playerRoot(panel);
             if (root instanceof View && root != pager && ((View) root).findViewById(pager.getId()) != pager) continue;
             return true;
         }
         return false;
     }
 
+    public static boolean ownsPlayer(Object panel) {
+        Activity a = foreground.get();
+        if (a == null || panel == null || a.isFinishing() || a.isDestroyed()) return false;
+        Object host = invoke(panel, "getActivity");
+        if (host != null && host != a) return false;
+        Object view = playerRoot(panel);
+        if (view instanceof View) {
+            View v = (View) view;
+            return v.isShown() && v.getRootView() == a.getWindow().peekDecorView()
+                    && v.getGlobalVisibleRect(new android.graphics.Rect());
+        }
+        return host == a || (host == null && !panels.isEmpty() && panels.get(0).get() == panel
+                && SystemClock.elapsedRealtime() - lastProgress < 2000);
+    }
+
     private static void syncPlayer() {
-        String id = video;
+        String id = SystemClock.elapsedRealtime() - lastProgress < 2000 ? video : "";
         for (int i = 0; i < panels.size(); i++) {
             Object panel = panels.get(i).get();
+            if (!ownsPlayer(panel)) continue;
             Object post = panelAweme(panel);
             Object postId = invoke(post, "getAid");
             if (!(postId instanceof String) || ((String) postId).isEmpty()) continue;
@@ -199,10 +267,17 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
             long now = SystemClock.elapsedRealtime();
             if (enabled("series") && now >= nextScan) {
                 nextScan = now + 3500;
-                VideoTools.onBatch(invoke(panel, "getAwemeList"));
+                batch(invoke(panel, "getAwemeList"));
             }
             return;
         }
+        if (!video.isEmpty() && id.isEmpty()) { video = ""; VideoTools.disable(); }
+    }
+
+    public static void scheduleScreen() {
+        if (framePending || active == 0 || foreground.get() == null) return;
+        framePending = true;
+        MAIN.postDelayed(() -> { framePending = false; schedule(); }, 16);
     }
 
     private static void screen(Activity a, View root) {
@@ -218,7 +293,8 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
             if (!root.isShown()) return;
             String owner = account();
             if (!previousAccount.equals(owner)) {
-                if (!previousAccount.isEmpty()) {
+                cancelBatches();
+                if (sessionStarted) {
                     resetPlayback();
                     VideoTools.clear(a);
                     CommentTracker.disable();
@@ -226,6 +302,7 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
                 }
                 previousAccount = owner;
             }
+            sessionStarted = true;
             if (enabled("search") || enabled("series")) syncPlayer();
             if (enabled("comments")) CommentTracker.tick(a);
             if (enabled("reupload") && SystemClock.elapsedRealtime() - lastProgress < 900) {
@@ -236,7 +313,7 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
             if (Build.VERSION.SDK_INT >= 29 && !root.hasWindowFocus()) {
                 for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
                     if (window == root || !window.isShown() || !window.hasWindowFocus() ||
-                            window.getApplicationWindowToken() != root.getApplicationWindowToken()) continue;
+                            !ThemeEditor.ownsWindow(a, window)) continue;
                     screen(a, window);
                     focused = window;
                 }
@@ -260,7 +337,7 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
         foreground.clear();
         MAIN.removeCallbacks(POLL);
         ToolMenu.detach();
-        Reuploads.disable();
+        resetPlayback();
     }
     @Override public void onActivityCreated(Activity a, Bundle b) {}
     @Override public void onActivityStarted(Activity a) {}

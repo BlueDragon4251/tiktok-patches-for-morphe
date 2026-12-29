@@ -86,6 +86,17 @@ public final class SocialToolsTest {
         assertNull(pending.confirmed(user, "owner", "u:one", true, 570L));
     }
 
+    @Test public void videoSummaryCountsOnlyDistinctConfirmedRecipientsForTheActiveAccount() {
+        ShareLedger.sent(context, "account", "movie", "u:one", NOW);
+        ShareLedger.sent(context, "account", "movie", "u:one", NOW + 100);
+        ShareLedger.sent(context, "account", "movie", "g:two", NOW);
+        ShareLedger.sent(context, "other", "movie", "u:one", NOW);
+        assertEquals("Sent now · 2 recipients", ShareLedger.summary(context, "account", "movie", NOW + 200));
+        assertEquals("Sent now · 1 recipient", ShareLedger.summary(context, "other", "movie", NOW + 200));
+        assertEquals("", ShareLedger.summary(context, "other", "unknown", NOW + 200));
+        assertEquals("", ShareLedger.summary(context, "account", "movie", NOW + ShareLedger.RETENTION + 200));
+    }
+
     @Test public void localIndexIsPrivateAndScopedByAccountVideoAndRecipient() {
         ShareLedger.sent(context, "account", "movie", "u:recipient", NOW);
         assertEquals(NOW, ShareLedger.last(context, "account", "movie", "u:recipient", NOW));

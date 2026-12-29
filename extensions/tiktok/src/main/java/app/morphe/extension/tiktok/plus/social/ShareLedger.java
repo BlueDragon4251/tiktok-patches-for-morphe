@@ -79,9 +79,31 @@ final class ShareLedger {
         return when > 0 && when <= now && now - when < RETENTION;
     }
 
+    private static String entry(String account, String video, String recipient) {
+        String group = key(account, video);
+        String target = key(account, video, recipient);
+        return group == null || target == null ? null : group + "." + target;
+    }
+
+    // Only read the bounded index when the user explicitly opens the menu.
+    static String summary(Context context, String account, String video, long now) {
+        String prefix = key(account, video);
+        if (prefix == null) return "";
+        long last = 0;
+        int count = 0;
+        for (Map.Entry<String, ?> item : file(context).getAll().entrySet()) {
+            if (!(item.getValue() instanceof Long) || !item.getKey().startsWith(prefix + ".")) continue;
+            long time = (Long) item.getValue();
+            if (!fresh(time, now)) continue;
+            last = Math.max(last, time);
+            count++;
+        }
+        return count == 0 ? "" : relative(last, now) + " · " + count + (count == 1 ? " recipient" : " recipients");
+    }
+
     static synchronized void sent(Context context, String account, String video,
                                   String recipient, long when) {
-        String id = key(account, video, recipient);
+        String id = entry(account, video, recipient);
         if (id == null || when <= 0) return;
         SharedPreferences prefs = file(context);
         if (prefs.getLong(id, 0) > when) return;
@@ -91,7 +113,7 @@ final class ShareLedger {
     }
 
     static long last(Context context, String account, String video, String recipient, long now) {
-        String id = key(account, video, recipient);
+        String id = entry(account, video, recipient);
         if (id == null) return 0;
         long saved = file(context).getLong(id, 0);
         return fresh(saved, now) ? saved : 0;

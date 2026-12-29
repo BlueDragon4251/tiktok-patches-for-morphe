@@ -51,6 +51,10 @@ public final class ThemeEditor {
         return rules;
     }
 
+    public static boolean ownsWindow(Activity activity, View root) {
+        return EditorSurface.owned(activity, root);
+    }
+
     public static void onScreen(Activity activity, View root) {
         if (activity == null || root == null) return;
         try {

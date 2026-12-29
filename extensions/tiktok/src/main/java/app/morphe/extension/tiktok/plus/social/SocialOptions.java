@@ -44,9 +44,9 @@ final class SocialOptions {
                 : "@" + handle;
         alias = prefs.getString(prefix + "alias", fallbackAlias);
         warn = prefs.getBoolean(prefix + "warn", true);
-        share = prefs.getBoolean(prefix + "share", false);
-        comment = prefs.getBoolean(prefix + "comment", false);
-        post = prefs.getBoolean(prefix + "post", false);
+        share = prefs.getBoolean(prefix + "share", true);
+        comment = prefs.getBoolean(prefix + "comment", true);
+        post = prefs.getBoolean(prefix + "post", true);
     }
 
     private static CheckBox check(LinearLayout layout, String label, boolean current) {

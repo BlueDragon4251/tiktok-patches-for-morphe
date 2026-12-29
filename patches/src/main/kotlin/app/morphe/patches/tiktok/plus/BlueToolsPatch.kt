@@ -7,6 +7,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patches.shared.compat.AppCompatibilities
+import app.morphe.patches.tiktok.feedfilter.FollowFeedListGetItemsFingerprint
 import app.morphe.patches.tiktok.interaction.seen.PlayerProgressFingerprint
 import app.morphe.patches.tiktok.misc.extension.MainActivityOnCreateFingerprint
 import app.morphe.patches.tiktok.misc.extension.StoreRegionInitTaskRunFingerprint
@@ -56,7 +57,7 @@ private val toolsPatch = bytecodePatch {
 }
 
 private val playerToolsPatch = bytecodePatch {
-    dependsOn(toolsPatch)
+    dependsOn(shareBindingPatch)
     execute {
         PlayerProgressFingerprint.method.addInstruction(
             0, "invoke-static/range {p1 .. p5}, $TOOLS->progress(Ljava/lang/String;JJ)V",
@@ -66,7 +67,12 @@ private val playerToolsPatch = bytecodePatch {
             TikTokFingerprint(definingClass = PANEL, name = "onViewCreated", returnType = "V",
                 parameters = listOf("Landroid/view/View;", "Landroid/os/Bundle;")),
         )) {
-            hook.method.addInstruction(0, "invoke-static/range {p0 .. p0}, $TOOLS->panel(Ljava/lang/Object;)V")
+            val method = hook.method
+            method.addInstruction(0, if (method.name == "onResume")
+                "invoke-static/range {p0 .. p0}, $TOOLS->panel(Ljava/lang/Object;)V"
+            else
+                "invoke-static/range {p0 .. p1}, $TOOLS->panelCreated(Ljava/lang/Object;Landroid/view/View;)V"
+            )
         }
     }
 }
@@ -74,13 +80,13 @@ private val playerToolsPatch = bytecodePatch {
 private val seriesBindingPatch = bytecodePatch {
     dependsOn(playerToolsPatch)
     execute {
-        for (getter in listOf("getItems", "getAwemeList")) {
-            val method = TikTokFingerprint(
-                definingClass = FEED, name = getter, returnType = "Ljava/util/List;", parameters = emptyList(),
-            ).method
+        val feed = TikTokFingerprint(
+            definingClass = FEED, name = "getItems", returnType = "Ljava/util/List;", parameters = emptyList(),
+        )
+        for (method in listOf(feed.method, FollowFeedListGetItemsFingerprint.method)) {
             val returns = method.implementation!!.instructions.withIndex()
                 .filter { it.value.opcode == Opcode.RETURN_OBJECT }
-            if (returns.isEmpty()) throw PatchException("Part finder: no list return in $getter")
+            if (returns.isEmpty()) throw PatchException("Part finder: no list return in $method")
             for ((index, instruction) in returns.asReversed()) {
                 val r = (instruction as OneRegisterInstruction).registerA
                 method.addInstruction(index, "invoke-static/range {v$r .. v$r}, $TOOLS->batch(Ljava/lang/Object;)V")
@@ -106,9 +112,12 @@ private val shareBindingPatch = bytecodePatch {
             for (method in owner.methods) {
                 if (method.returnType != "V" || method.implementation == null || method.name.startsWith("<") ||
                     AccessFlags.STATIC.isSet(method.accessFlags)) continue
-                val call = when (method.parameterTypes.map { it.toString() }) {
-                    direct -> "invoke-static/range {p0 .. p2}, $SOCIAL->bindContact(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)V"
-                    indexed -> "invoke-static/range {p0 .. p3}, $SOCIAL->bindIndexed(Ljava/lang/Object;ILjava/lang/Object;Ljava/lang/Object;)V"
+                val params = method.parameterTypes.map { it.toString() }
+                val call = when {
+                    params.take(5) == listOf(CONTACT, "I", "Z", "Z", SHARE_MODEL) ->
+                        "invoke-static/range {p0 .. p5}, $SOCIAL->bindDetailed(Ljava/lang/Object;Ljava/lang/Object;IZZLjava/lang/Object;)V"
+                    params == direct -> "invoke-static/range {p0 .. p2}, $SOCIAL->bindContact(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)V"
+                    params == indexed -> "invoke-static/range {p0 .. p3}, $SOCIAL->bindIndexed(Ljava/lang/Object;ILjava/lang/Object;Ljava/lang/Object;)V"
                     else -> continue
                 }
                 mutableClassDefBy(owner).findMutableMethodOf(method).addInstruction(0, call)

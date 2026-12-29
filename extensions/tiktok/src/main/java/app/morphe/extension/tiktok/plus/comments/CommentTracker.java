@@ -111,9 +111,14 @@ public final class CommentTracker {
             View v = item.getKey();
             Cell row = item.getValue();
             if (v == null) continue;
+            if (visit != null && video.equals(row.aid) && v.isShown() && !v.hasWindowFocus()
+                    && v.getGlobalVisibleRect(bounds) && bounds.height() >= 12
+                    && app.morphe.extension.tiktok.plus.editor.ThemeEditor.ownsWindow(activity, v.getRootView())) {
+                lastVisible = now;
+            }
             if (!v.isAttachedToWindow() || !v.isShown() || !v.hasWindowFocus() ||
                     !v.getGlobalVisibleRect(bounds) || bounds.height() < 12 ||
-                    v.getApplicationWindowToken() != activity.getWindow().getDecorView().getApplicationWindowToken()) {
+                    !app.morphe.extension.tiktok.plus.editor.ThemeEditor.ownsWindow(activity, v.getRootView())) {
                 row.remove(v);
                 continue;
             }
@@ -138,14 +143,23 @@ public final class CommentTracker {
         java.util.Collections.sort(visible, (a, b) -> Integer.compare(a.top, b.top));
     }
 
-    public static void open(Activity activity) {
-        if (BlueTools.account().isEmpty()) {
-            Toast.makeText(activity, "Sign in to track discussions", Toast.LENGTH_SHORT).show();
-            return;
-        }
+    // Capture while the comments window still has focus. Opening the tools dialog
+    // will temporarily make every row fail the visibility check.
+    public static Runnable menuAction(Activity activity) {
         final String account = BlueTools.account();
         final Visits session = visit;
-        List<Cell> rows = new ArrayList<>(visible);
+        final List<Cell> rows = new ArrayList<>(visible);
+        return () -> {
+            if (!account.equals(BlueTools.account()) || session != visit) return;
+            if (account.isEmpty()) {
+                Toast.makeText(activity, "Sign in to track discussions", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            open(activity, account, session, rows);
+        };
+    }
+
+    private static void open(Activity activity, String account, Visits session, List<Cell> rows) {
         ArrayList<String> labels = new ArrayList<>();
         if (session != null && owner.equals(account)) for (Cell row : rows) {
             labels.add((session.watched(row.root) ? "★ " : "☆ ") +

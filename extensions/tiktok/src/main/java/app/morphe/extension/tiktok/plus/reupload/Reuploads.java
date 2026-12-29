@@ -27,7 +27,9 @@ public final class Reuploads {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static ReuploadHistory history; // IO thread only
     private static Session active; // UI thread only
-    private static FeedIds feed;
+    private static final FeedIds FEED_48 = new FeedIds(0x7f0a9a2c, 0x7f0a9b0f, 0x7f0a9a4f, 0x7f0a5c76);
+    private static final FeedIds FEED_46 = new FeedIds(0x7f0a9a95, 0x7f0a9b7e, 0x7f0a9ab7, 0x7f0a5d95);
+    private static int containerId;
 
     private Reuploads() {}
 
@@ -96,40 +98,32 @@ public final class Reuploads {
         }
     }
 
-    // Both releases retain semantic feed resource names. Cache the package-specific IDs.
-    // The measured 48.4.2 IDs are also usable when resource table names are stripped.
+    // APK-specific IDs. 46.7.3 has no top_widget_container, so require a verified active panel.
     private static final class FeedIds {
-        final int container, wrapper, pager, cell, player, widgets;
-
-        FeedIds(View root) {
-            container = id(root, "viewpager_container", 0x7f0a9b12);
-            wrapper = id(root, "view_pager_layout_wrapper", 0x7f0a9a2c);
-            pager = id(root, "viewpager", 0x7f0a9b0f);
-            cell = id(root, "view_rootview", 0x7f0a9a4f);
-            player = id(root, "player_view", 0x7f0a5c76);
-            widgets = id(root, "top_widget_container", 0x7f0a8843);
+        final int wrapper, pager, cell, player;
+        FeedIds(int wrapper, int pager, int cell, int player) {
+            this.wrapper = wrapper;
+            this.pager = pager;
+            this.cell = cell;
+            this.player = player;
         }
-
-        private static int id(View view, String name, int fixed) {
-            int id = view.getResources().getIdentifier(name, "id", view.getContext().getPackageName());
-            return id > 0 ? id : fixed;
-        }
-    }
-
-    private static FeedIds ids(View root) {
-        if (feed == null) feed = new FeedIds(root);
-        return feed;
     }
 
     // The feed holds several off-screen or preloaded cells. Refuse transitions and small previews.
     static View renderer(View root) {
-        FeedIds ids = ids(root);
-        View wrapper = root.findViewById(ids.wrapper);
-        View source = fromPager(root, wrapper, ids);
+        View source = fromPager(root, root.findViewById(FEED_48.wrapper), FEED_48);
+        if (source != null) return source;
+        source = fromPager(root, root.findViewById(FEED_46.wrapper), FEED_46);
         if (source != null) return source;
         // Some feeds attach the pager directly to viewpager_container.
-        View container = root.findViewById(ids.container);
-        return container != wrapper ? fromPager(root, container, ids) : null;
+        if (containerId == 0) {
+            containerId = root.getResources().getIdentifier("viewpager_container", "id",
+                    root.getContext().getPackageName());
+            if (containerId == 0) containerId = 0x7f0a9b12;
+        }
+        View container = root.findViewById(containerId);
+        source = fromPager(root, container, FEED_48);
+        return source == null ? fromPager(root, container, FEED_46) : source;
     }
 
     private static View fromPager(View root, View wrapper, FeedIds ids) {
@@ -138,18 +132,17 @@ public final class Reuploads {
         if (!(pager instanceof ViewGroup) || pager.getAlpha() < .95f
                 || !pager.getClass().getSimpleName().equals("VerticalViewPager")
                 || pager.getWidth() < root.getWidth() * .85f || pager.getHeight() < root.getHeight() * .5f) return null;
-        boolean measured = wrapper.getId() == 0x7f0a9a2c && pager.getId() == 0x7f0a9b0f
-                && ids.cell == 0x7f0a9a4f && ids.player == 0x7f0a5c76;
+        boolean measured = ids == FEED_48 && wrapper.getId() == ids.wrapper;
         if (!measured && !BlueTools.isActivePanel(pager)) return null;
         ViewGroup pages = (ViewGroup) pager;
         Rect bounds = new Rect();
         for (int i = 0; i < pages.getChildCount(); i++) {
             View cell = pages.getChildAt(i);
             if (cell.getId() != ids.cell || !cell.isShown() || cell.getAlpha() < .95f
-                    || !cell.getClass().getSimpleName().equals("VideoViewCellRootView")
+                    || (measured && !cell.getClass().getSimpleName().equals("VideoViewCellRootView"))
                     || !cell.getGlobalVisibleRect(bounds) || bounds.height() < pager.getHeight() * .9f
                     || bounds.width() < pager.getWidth() * .9f
-                    || (measured && cell.findViewById(ids.widgets) == null)) continue;
+                    || (measured && cell.findViewById(0x7f0a8843) == null)) continue;
             View slot = cell.findViewById(ids.player);
             if (slot instanceof ViewGroup && slot.getAlpha() >= .95f) {
                 return surface((ViewGroup) slot, pager, 4, bounds);
@@ -248,11 +241,11 @@ public final class Reuploads {
     // Only the feed pager enclosing this exact renderer may advance. Unsupported pagers remain on screen.
     static boolean advance(View source) {
         if (!(source instanceof SurfaceView || source instanceof TextureView)) return false;
-        FeedIds ids = ids(source);
         View v = source;
         while (v.getParent() instanceof ViewGroup) {
             ViewGroup parent = (ViewGroup) v.getParent();
-            if (v.getId() == ids.cell && parent.getId() == ids.pager
+            if (((v.getId() == FEED_48.cell && parent.getId() == FEED_48.pager)
+                    || (v.getId() == FEED_46.cell && parent.getId() == FEED_46.pager))
                     && parent.getClass().getSimpleName().equals("VerticalViewPager")
                     && parent.canScrollVertically(1)) {
                 return parent.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null);

@@ -148,5 +148,10 @@ public class ReuploadsTest {
         assertEquals(0, pager.calls);
         assertTrue(Reuploads.advance(player));
         assertEquals(1, pager.calls);
+        cell.setId(0x7f0a9ab7);
+        assertFalse(Reuploads.advance(player));
+        pager.setId(0x7f0a9b7e);
+        assertTrue(Reuploads.advance(player));
+        assertEquals(2, pager.calls);
     }
 }

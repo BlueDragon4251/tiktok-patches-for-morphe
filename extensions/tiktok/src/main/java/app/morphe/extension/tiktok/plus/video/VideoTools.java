@@ -124,14 +124,16 @@ public final class VideoTools {
     }
 
     private static Object activePost() {
-        Object post = PlaybackBridge.post(panel.get());
-        return post != null ? post : current.get();
+        Object host = panel.get();
+        if (!BlueTools.ownsPlayer(host)) return null;
+        Object post = PlaybackBridge.post(host);
+        return BlueTools.currentVideo().equals(Model.string(post, "aid")) ? post : null;
     }
 
     public static void openSeries(Activity activity) {
         if (!active(activity) || !BlueTools.enabled("series")) return;
         Object aweme = activePost();
-        SeriesIndex.Post post = aweme == null ? selected : SERIES.remember(aweme);
+        SeriesIndex.Post post = aweme == null ? null : SERIES.remember(aweme);
         if (post == null) {
             notice(activity, "No numbered part or playlist episode found on this public post.");
             return;
@@ -297,7 +299,8 @@ public final class VideoTools {
     private static void jump(Activity activity, String id, Transcript.Cue cue, boolean replay) {
         if (!BlueTools.enabled("search")) return;
         cancel();
-        Object player = PlaybackBridge.player(panel.get(), id);
+        Object player = id.equals(BlueTools.currentVideo()) && BlueTools.ownsPlayer(panel.get())
+                ? PlaybackBridge.player(panel.get(), id) : null;
         if (player == null || !PlaybackBridge.seek(player, cue.jumpTo())) {
             notice(activity, "The video changed or does not support seeking.");
             return;
@@ -311,6 +314,7 @@ public final class VideoTools {
             @Override public void run() {
                 if (session != SESSION.get() || !active(activity) || !activity.hasWindowFocus()
                         || !BlueTools.enabled("search") || SystemClock.uptimeMillis() >= deadline
+                        || !id.equals(BlueTools.currentVideo()) || !BlueTools.ownsPlayer(panel.get())
                         || player != PlaybackBridge.player(panel.get(), id)) return;
                 if (once.due(Model.number(player, "currentPosition"))) {
                     PlaybackBridge.seek(player, cue.start);

@@ -43,7 +43,7 @@ final class ToolMenu {
         labels.add("Hide floating shortcut");
         boolean[] checked = new boolean[keys.size()];
         for (int i = 0; i < checked.length; i++) checked[i] = prefs.getBoolean(keys.get(i), false);
-        new AlertDialog.Builder(a).setTitle("BlueIT tools")
+        show(new AlertDialog.Builder(a).setTitle("BlueIT tools")
                 .setMultiChoiceItems(labels.toArray(new String[0]), checked, (d, i, value) -> checked[i] = value)
                 .setPositiveButton("Save", (d, n) -> {
                     SharedPreferences.Editor change = prefs.edit();
@@ -52,7 +52,12 @@ final class ToolMenu {
                     BlueTools.refresh();
                     if (prefs.getBoolean("hide", false)) detach();
                 }).setNegativeButton("Cancel", null)
-                .setNeutralButton("Manage", (d, i) -> actions(a)).show();
+                .setNeutralButton("Manage", (d, i) -> actions(a)));
+    }
+
+    private static void show(AlertDialog.Builder builder) {
+        AlertDialog dialog = builder.show();
+        app.morphe.extension.tiktok.settings.preference.SettingsUi.styleStandardAlertDialog(dialog);
     }
 
     private static void actions(Activity a) {
@@ -69,10 +74,11 @@ final class ToolMenu {
         }
         if (BlueTools.enabled("comments")) {
             labels.add("New comments & saved discussions");
-            jobs.add(() -> CommentTracker.open(a));
+            jobs.add(CommentTracker.menuAction(a));
         }
         if (BlueTools.enabled("share") || BlueTools.enabled("guard")) {
-            labels.add("Share history & account guard");
+            String summary = SocialTools.videoSummary(a);
+            labels.add(summary.isEmpty() ? "Share history & account guard" : summary + "\nShare history & account guard");
             jobs.add(() -> SocialTools.configure(a));
         }
         if (BlueTools.enabled("editor")) {
@@ -85,17 +91,17 @@ final class ToolMenu {
         jobs.add(() -> configure(a));
         labels.add("Clear local data…");
         jobs.add(() -> clear(a));
-        new AlertDialog.Builder(a).setTitle("BlueIT tools")
+        show(new AlertDialog.Builder(a).setTitle("BlueIT tools")
                 .setItems(labels.toArray(new String[0]), (d, i) -> {
                     d.dismiss();
                     a.getWindow().getDecorView().post(() -> {
                         if (!a.isFinishing() && !a.isDestroyed()) jobs.get(i).run();
                     });
-                }).setNegativeButton("Close", null).show();
+                }).setNegativeButton("Close", null));
     }
 
     private static void clear(Activity a) {
-        String[] labels = {"Share history and guard preferences", "Subtitle and parts session",
+        String[] labels = {"Share history", "Subtitle and parts session",
                 "Reupload fingerprints", "Comment visits and saved discussions", "Theme rules"};
         Runnable[] reset = {() -> SocialTools.clear(a), () -> VideoTools.clear(a), () -> Reuploads.clear(a),
                 () -> CommentTracker.clear(a), () -> ThemeEditor.clear(a)};

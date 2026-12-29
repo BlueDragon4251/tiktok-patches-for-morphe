@@ -162,10 +162,15 @@ public final class BlueITProbe {
                 PreferenceFragment root = current();
                 require(hasHeading(root.getView(), "BlueIT Service"));
                 require(find(root, "Feature Gate Lab") != null);
+                require((find(root, "BlueIT tools") != null) == all);
                 require((find(root, "Diagnostics") != null) == all);
             });
             mark("flags");
             checkFlags(activity.getClassLoader(), all);
+            if (all) {
+                mark("blueit_tools");
+                checkBlueTools(activity.getClassLoader());
+            }
             int count = all ? SECTIONS.length : SECTIONS.length - 1;
             for (int i = 0; i < count; i++) {
                 String title = SECTIONS[i];
@@ -208,6 +213,35 @@ public final class BlueITProbe {
             }
             finish(Activity.RESULT_CANCELED, report);
         }
+    }
+
+    // The activity has already created its settings menu. Verify the injected
+    // selections and exercise every opt-in separately on this disposable AVD.
+    private void checkBlueTools(ClassLoader loader) throws ReflectiveOperationException {
+        Class<?> tools = Class.forName("app.morphe.extension.tiktok.plus.BlueTools", true, loader);
+        Method enabled = tools.getMethod("enabled", String.class);
+        Method selected = tools.getDeclaredMethod("selected", String.class);
+        Method refresh = tools.getDeclaredMethod("refresh");
+        selected.setAccessible(true);
+        refresh.setAccessible(true);
+        String[] keys = {"share", "search", "guard", "series", "reupload", "comments", "editor"};
+        for (String key : keys) {
+            require(Boolean.TRUE.equals(selected.invoke(null, key)));
+            require(Boolean.FALSE.equals(enabled.invoke(null, key)));
+        }
+        android.content.SharedPreferences prefs = target.getSharedPreferences("blueit.tools.v1", Context.MODE_PRIVATE);
+        try {
+            for (String choice : keys) {
+                prefs.edit().clear().putBoolean(choice, true).apply();
+                refresh.invoke(null);
+                for (String key : keys) require(Boolean.valueOf(key.equals(choice)).equals(enabled.invoke(null, key)));
+            }
+        } finally {
+            prefs.edit().clear().apply();
+            refresh.invoke(null);
+        }
+        for (String key : keys) require(Boolean.FALSE.equals(enabled.invoke(null, key)));
+        report.putString("tools", keys.length + "/" + keys.length);
     }
 
     // The target activity must have called SettingsStatus.load() itself.

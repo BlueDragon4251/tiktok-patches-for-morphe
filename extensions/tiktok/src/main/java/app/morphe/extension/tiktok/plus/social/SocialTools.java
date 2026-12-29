@@ -36,6 +36,11 @@ public final class SocialTools {
 
     private SocialTools() {}
 
+    public static String videoSummary(Context context) {
+        if (!BlueTools.enabled("share")) return "";
+        return ShareLedger.summary(context, BlueTools.account(), BlueTools.currentVideo(), System.currentTimeMillis());
+    }
+
     public static void configure(Activity activity) { SocialOptions.show(activity); }
 
     public static void clear(Context context) {
@@ -67,10 +72,17 @@ public final class SocialTools {
         bindContact(holder, contact, model);
     }
 
+    public static void bindDetailed(Object holder, Object contact, int index, boolean first,
+                                    boolean last, Object model) {
+        bindContact(holder, contact, model);
+    }
+
     public static void bindContact(Object holder, Object contact, Object model) {
         try {
-            if (Looper.myLooper() == Looper.getMainLooper() && BlueTools.enabled("share"))
+            if (Looper.myLooper() == Looper.getMainLooper() && (BlueTools.enabled("share") || BlueTools.enabled("guard"))) {
                 ShareContacts.bind(holder, contact, model);
+                BlueTools.scheduleScreen();
+            }
         } catch (RuntimeException | LinkageError ignored) { }
     }
 
@@ -182,7 +194,7 @@ public final class SocialTools {
             }
             // Older TikTok releases may rename all resource identifiers. Retain
             // model-bound rows that were provided by a known share holder.
-            if (history) {
+            if (history || guard) {
                 for (View row : ShareContacts.rows()) {
                     if (row != null && row.getRootView() == root && visible(row) && !rows.contains(row))
                         recipient(row, find(row, "fgb"), false);
@@ -190,7 +202,7 @@ public final class SocialTools {
             }
             if (horizontal || vertical || !rows.isEmpty()) {
                 if (guard && visible(shareTitle)) identity(shareTitle);
-                if (horizontal && (guard && options.share || duplicateSelected)) {
+                if ((horizontal || !rows.isEmpty()) && !vertical && (guard && options.share || duplicateSelected)) {
                     View panel = find(root, "yau");
                     budget = 220;
                     locateAction(panel == null ? root : panel, true, false, 0);
