@@ -316,7 +316,9 @@ public class ThemeEditorTest {
         TextView creator = title(first);
         creator.setId(0x7f0a5258);
         creator.layout(10, 125, 310, 210);
-        FrameLayout host = container(first, 0x7f0a0dae);
+        FrameLayout host = new FrameLayout(activity);
+        host.setId(0x7f0a0dae);
+        first.addView(host);
         host.setWillNotDraw(true);
         host.layout(0, 0, 350, 240);
         android.widget.RelativeLayout wrap = new android.widget.RelativeLayout(activity);
