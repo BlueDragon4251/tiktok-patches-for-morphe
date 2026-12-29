@@ -36,6 +36,8 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
     private final boolean editing;
     private ViewTreeObserver observer;
     private ViewGroup scope;
+    private ViewGroup outerPager;
+    private int pagerX;
     private boolean dirty = true;
     private long nextCheck, nextPalette;
     private int budget;
@@ -53,6 +55,7 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         String owner = activity.getClass().getName();
         boolean editing = owner.equals("com.ss.android.ugc.profile.business.ur.ui.ProfileEditActivity");
         if (!editing && !owner.equals("com.ss.android.ugc.aweme.splash.SplashActivity")
+                && !owner.equals("com.ss.android.ugc.aweme.main.MainActivity")
                 && !owner.equals("com.ss.android.ugc.profile.platform.framework.aweme.profile.ui.UserProfileHostActivity")) return;
         observe(window, editing);
     }
@@ -84,6 +87,7 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
             observer.removeOnGlobalLayoutListener(this);
         }
         observer = null;
+        outerPager = null;
         restore();
     }
 
@@ -105,6 +109,16 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
 
     private void refresh() {
         long now = SystemClock.uptimeMillis();
+        // A preloaded profile can slide in without another layout. The owner's
+        // cached tab may still say isShown() while the other page is in front.
+        if (outerPager != null && outerPager.getRootView() != window) {
+            outerPager = null;
+            dirty = true;
+        }
+        if (outerPager != null && pagerX != outerPager.getScrollX()) {
+            pagerX = outerPager.getScrollX();
+            dirty = true;
+        }
         if (!dirty && now < nextCheck) {
             // TUX can reset text colors after loading suggestions without
             // requesting another layout. Only inspect the bound action labels.
@@ -129,6 +143,14 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         }
         if (scope != null && (!scope.isShown() || scope.getRootView() != window
                 || scope.getAlpha() == 0f || !scope.getGlobalVisibleRect(visible))) restore();
+        if (outerPager != null) {
+            ViewGroup page = swipeProfile(outerPager);
+            if (page != null && page != scope) {
+                restore();
+                scope = page;
+                layoutChanged = true;
+            }
+        }
         if (scope == null) {
             budget = 180;
             scope = locate(window, 0);
@@ -160,6 +182,8 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
             }
             // The profile reached by swiping from a video has its own TUX header.
             // Reuse the native header owner for both planes, icons and default restoration.
+            View status = direct(scope, 0x7f0a7b2e); // zey
+            if (status != null) background(status, page);
             ThemeNativeTargets.header(direct(scope, 0x7f0a5249));
             actions.clear();
             profile(content, 0);
@@ -209,11 +233,30 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         return (ViewGroup) content;
     }
 
+    // The horizontal feed pager has a separate hdd > v_f sibling after
+    // several hundred views in the feed. A preloaded offscreen page is not active.
+    private ViewGroup swipeProfile(ViewGroup pager) {
+        View holder = direct(pager, 0x7f0a1ab4);
+        if (!(holder instanceof ViewGroup) || !holder.isShown() || holder.getAlpha() == 0f
+                || !holder.getGlobalVisibleRect(visible) || visible.width() <= pager.getWidth() / 2) return null;
+        View root = direct((ViewGroup) holder, 0x7f0a64fe);
+        if (!(root instanceof ViewGroup) || !root.isShown() || root.getAlpha() == 0f
+                || !root.getGlobalVisibleRect(visible) || publicContent((ViewGroup) root) == null) return null;
+        return (ViewGroup) root;
+    }
+
     private ViewGroup locate(View view, int depth) {
         if (budget-- <= 0 || depth > 24 || !(view instanceof ViewGroup)
                 || view.getVisibility() != View.VISIBLE || view.getAlpha() == 0 || view instanceof WebView) return null;
         ViewGroup group = (ViewGroup) view;
         int id = view.getId();
+        if (!editing && id == 0x7f0a9b0f && group.getParent() instanceof View
+                && ((View) group.getParent()).getId() == 0x7f0a31fa) {
+            outerPager = group;
+            pagerX = group.getScrollX();
+            ViewGroup swipe = swipeProfile(group);
+            if (swipe != null) return swipe;
+        }
         if (editing && id == 0x7f0a6dd0 && direct(group, 0x7f0a2f56) != null
                 && group.findViewById(0x7f0a651d) != null) return group; // wxg -> l95 -> va_
         if (!editing && id == 0x7f0a64fe && publicContent(group) != null) {
@@ -227,6 +270,7 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
             return page == null ? null : locate(page, depth + 1);
         }
         for (int i = 0; i < group.getChildCount() && budget > 0; i++) {
+            if (group == outerPager && group.getChildAt(i).getId() == 0x7f0a1ab4) continue;
             ViewGroup match = locate(group.getChildAt(i), depth + 1);
             if (match != null) return match;
         }

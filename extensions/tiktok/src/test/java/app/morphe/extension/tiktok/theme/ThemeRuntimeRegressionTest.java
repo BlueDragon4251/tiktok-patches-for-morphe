@@ -369,6 +369,62 @@ public class ThemeRuntimeRegressionTest {
         assertNull(title.getCompoundDrawableTintList());
     }
 
+    private static final class TuxNavBar extends FrameLayout {
+        TuxNavBar(Context context) { super(context); }
+    }
+
+    private static final class TuxTextView extends android.widget.TextView {
+        TuxTextView(Context context) { super(context); }
+    }
+
+    @Test
+    public void swipingFromAnAlreadyBoundTabPrioritizesTheVisiblePublicProfile() {
+        FrameLayout pager = block(block(profile, 0x7f0a31fa), 0x7f0a9b0f);
+        FrameLayout own = block(block(block(pager, 0x7f0a800e), 0x7f0a64fe), 0x7f0a6f4e);
+        block(own, 0x7f0a6501);
+        for (int i = 0; i < 200; i++) block(pager, View.NO_ID);
+        FrameLayout side = block(pager, 0x7f0a1ab4);
+        side.layout(350, 0, 700, 300);
+        FrameLayout root = block(side, 0x7f0a64fe);
+        View status = block(root, 0x7f0a7b2e);
+        status.setBackgroundColor(Color.WHITE);
+        TuxNavBar bar = new TuxNavBar(activity);
+        bar.setId(0x7f0a5249);
+        bar.setBackgroundColor(Color.WHITE);
+        root.addView(bar);
+        bar.layout(0, 0, 350, 50);
+        FrameLayout header = block(bar, 0x7f0a5268);
+        android.widget.ImageView avatar = contrastImage(block(header, 0x7f0a5259), View.NO_ID);
+        FrameLayout content = block(block(block(root, 0x7f0a1ab4), 0x7f0a69fc), 0x7f0a6f4e);
+        TuxTextView name = new TuxTextView(activity);
+        name.setTextColor(Color.BLACK);
+        block(block(content, 0x7f0a6501), 0x7f0a6553).addView(name);
+        FrameLayout list = block(block(block(content, 0x7f0a2b98), 0x7f0a3cd2), 0x7f0a6261);
+        FrameLayout chip = block(block(list, View.NO_ID), 0x7f0a5b14);
+        android.widget.ImageView symbol = contrastImage(chip, 0x7f0a5b13);
+        android.widget.TextView title = contrastLabel(chip, 0x7f0a5b15);
+        ProfileContrast.observe(decor, false);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(Color.WHITE, ((ColorDrawable) bar.getBackground()).getColor());
+        assertEquals(Color.BLACK, name.getCurrentTextColor());
+        pager.scrollTo(350, 0);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(ThemeEngine.backgroundColor(activity), ((ColorDrawable) bar.getBackground()).getColor());
+        assertEquals(ThemeEngine.backgroundColor(activity), ((ColorDrawable) status.getBackground()).getColor());
+        assertEquals(ThemeEngine.textColor(activity), name.getCurrentTextColor());
+        assertEquals(ThemeEngine.textColor(activity), title.getCurrentTextColor());
+        assertNotNull(symbol.getColorFilter());
+        assertNull(avatar.getColorFilter());
+        pager.scrollTo(0, 0);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(Color.BLACK, title.getCurrentTextColor());
+        assertNull(symbol.getColorFilter());
+        ThemeStateStore.saveUserPreset(activity, "default");
+        decor.getViewTreeObserver().dispatchOnGlobalLayout();
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(Color.WHITE, ((ColorDrawable) bar.getBackground()).getColor());
+    }
+
     @Test
     public void otherProfileRestoresEmptyPageAndSkipsHeaderPhoto() {
         FrameLayout root = block(profile, 0x7f0a64fe);
@@ -914,6 +970,8 @@ public class ThemeRuntimeRegressionTest {
             FrameLayout header = block(block(sheet, key + 1), ThemeNavigation.CONTENT);
             android.widget.TextView heading = contrastLabel(block(header, 0x7f0a5259), 0x7f0a5257);
             heading.setText("Teilen bei");
+            heading.setBackgroundColor(Color.WHITE);
+            Drawable originalTitle = heading.getBackground();
             FrameLayout content = block(block(block(sheet, key + 2), key + 3), key + 4);
             FrameLayout carousel = block(block(content, key + 5), 0x7f0a14fa);
             android.widget.ImageView logo = contrastImage(carousel, 0x7f0a746f);
@@ -931,6 +989,8 @@ public class ThemeRuntimeRegressionTest {
             assertTrue(ThemePanelContrast.ownsPlane(list));
             assertEquals(ThemeEngine.textColor(activity), heading.getCurrentTextColor());
             assertEquals(ThemeEngine.textColor(activity), section.getCurrentTextColor());
+            assertEquals(Color.TRANSPARENT, ((ColorDrawable) heading.getBackground()).getColor());
+            heading.setTextColor(Color.BLACK);
             FrameLayout row = block(list, key + 7);
             row.setBackgroundColor(Color.WHITE);
             android.widget.ImageView avatar = contrastImage(row, View.NO_ID);
@@ -942,6 +1002,7 @@ public class ThemeRuntimeRegressionTest {
             row.addView(send);
             ThemePanelContrast.visible(profile);
             assertEquals(ThemeEngine.textColor(activity), name.getCurrentTextColor());
+            assertEquals(ThemeEngine.textColor(activity), heading.getCurrentTextColor());
             assertEquals(ThemeEngine.surfaceColor(activity) | Color.BLACK, row.getBackgroundTintList().getDefaultColor());
             assertEquals(ThemeEngine.dividerColor(activity), send.getBackgroundTintList().getDefaultColor());
             assertEquals(ThemeEngine.textColor(activity), send.getCurrentTextColor());
@@ -955,6 +1016,8 @@ public class ThemeRuntimeRegressionTest {
             assertEquals(Color.BLACK, send.getCurrentTextColor());
             ThemePanelContrast.restore(profile);
             assertEquals(Color.RED, name.getCurrentTextColor());
+            assertSame(originalTitle, heading.getBackground());
+            assertEquals(Color.BLACK, heading.getCurrentTextColor());
             assertEquals(Color.WHITE, send.getCurrentTextColor());
             assertEquals(Color.CYAN, send.getBackgroundTintList().getDefaultColor());
             assertEquals(Color.WHITE, ((ColorDrawable) list.getBackground()).getColor());
@@ -986,6 +1049,40 @@ public class ThemeRuntimeRegressionTest {
         for (View part : new View[]{tabs, wrapper, status})
             assertEquals(Color.BLACK, ((ColorDrawable) part.getBackground()).getColor());
         assertEquals(.65f, shadow.getAlpha(), .01f);
+    }
+
+    @Test
+    public void glassUsesTheVideoEdgeAndFindsLateRenderersOnlyInsideThePlayer() throws Exception {
+        FeedGlass glass = new FeedGlass();
+        FrameLayout slot = block(profile, 0x7f0a5c76);
+        FrameLayout inner = block(slot, View.NO_ID);
+        Method renderer = FeedGlass.class.getDeclaredMethod("renderer", ViewGroup.class, int.class);
+        renderer.setAccessible(true);
+        assertNull(renderer.invoke(glass, slot, 3));
+        android.view.TextureView video = new android.view.TextureView(activity);
+        inner.addView(video);
+        video.layout(0, 0, 350, 240);
+        assertSame(video, renderer.invoke(glass, slot, 3));
+        video.setVisibility(View.GONE);
+        assertNull(renderer.invoke(glass, slot, 3));
+
+        android.graphics.Bitmap grid = android.graphics.Bitmap.createBitmap(8, 12,
+                android.graphics.Bitmap.Config.ARGB_8888);
+        Method shade = FeedGlass.class.getDeclaredMethod("shade", android.graphics.Bitmap.class);
+        shade.setAccessible(true);
+        Field colours = FeedGlass.class.getDeclaredField("colours");
+        colours.setAccessible(true);
+        grid.eraseColor(Color.RED);
+        shade.invoke(glass, grid);
+        int[] red = ((int[]) colours.get(glass)).clone();
+        for (int y = 0; y < 10; y++) for (int x = 0; x < 8; x++) grid.setPixel(x, y, Color.BLUE);
+        shade.invoke(glass, grid);
+        assertArrayEquals(red, (int[]) colours.get(glass));
+        grid.eraseColor(Color.BLUE);
+        shade.invoke(glass, grid);
+        int[] blue = (int[]) colours.get(glass);
+        assertTrue(Color.red(red[3]) > Color.red(blue[3]));
+        assertTrue(Color.blue(blue[3]) > Color.blue(red[3]));
     }
 
     @Test

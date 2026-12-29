@@ -963,7 +963,7 @@ final class ThemePanelContrast {
         }
         ThemePanelContrast panel = new ThemePanelContrast(window.getContext());
         panel.sheetBacking(window, header);
-        panel.sheetHeader(header);
+        panel.downloadHeading(header);
         panel.backTo(content, sheet);
         panel.plane(apps);
         panel.plane(carousel);
@@ -982,6 +982,31 @@ final class ThemePanelContrast {
         panel.systemBars(window);
         panel.sheetInset(window, sheet);
         return true;
+    }
+
+    private void downloadHeading(View header) {
+        // TUX redraws the native heading in black even when getTextColors()
+        // already reports our ink. Recolour the final glyphs in the title slot,
+        // never the sheet, the carousel, or a recipient image.
+        View label = header.findViewById(0x7f0a5257); // rsd
+        View slot = header.findViewById(0x7f0a5259); // rsf
+        if (!(label instanceof TextView) || !(slot instanceof ViewGroup)
+                || label.getParent() != slot || ((ViewGroup) slot).getChildCount() != 1) {
+            sheetHeader(header);
+            return;
+        }
+        plane(slot, Color.TRANSPARENT);
+        plane(label, Color.TRANSPARENT);
+        ink((TextView) label, text);
+        if (Build.VERSION.SDK_INT >= 33 && slot.isHardwareAccelerated()) {
+            try {
+                LiveInk.button(slot, text, text);
+                return;
+            } catch (RuntimeException | LinkageError unavailable) {
+                // Fall through to the hardware layer on older renderers.
+            }
+        }
+        sheetGlyphs(slot);
     }
 
     private void recipientRows(ViewGroup list) {
@@ -1034,7 +1059,10 @@ final class ThemePanelContrast {
     // A popup can repaint TUX title and close glyphs after their text/tint
     // callbacks. Mask only the two transparent slots in the confirmed picker.
     private void sheetGlyphs(View slot) {
-        if (slot == null || !slot.isHardwareAccelerated() || slot.getBackground() != null) return;
+        if (slot == null || !slot.isHardwareAccelerated()) return;
+        Drawable backing = slot.getBackground();
+        if (backing != null && (!(backing instanceof ColorDrawable)
+                || Color.alpha(((ColorDrawable) backing).getColor()) != 0)) return;
         Saved s = CHANGES.get(slot);
         if (s != null && s.layer && s.layerFg == text && slot.getLayerType() == View.LAYER_TYPE_HARDWARE) return;
         if (slot.getLayerType() != View.LAYER_TYPE_NONE && (s == null || !s.layer)) return;

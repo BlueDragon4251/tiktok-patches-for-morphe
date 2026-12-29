@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.SystemClock;
 import android.view.PixelCopy;
 import android.view.SurfaceView;
+import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -27,11 +28,24 @@ final class FeedGlass {
     private final Pane bottom = new Pane(true);
     private final Rect bounds = new Rect();
     private final int[] colours = new int[8];
-    private WeakReference<View> inset, player;
+    private WeakReference<View> inset, player, scheduledBar;
     private Bitmap edge;
     private long nextCheck, nextSample;
     private int surface, divider, generation;
     private boolean active, pending;
+    private final Runnable tick = () -> {
+        View bar = scheduledBar == null ? null : scheduledBar.get();
+        scheduledBar = null;
+        if (active && bar != null && bar.isAttachedToWindow() && bar.hasWindowFocus()
+                && bar.isShown()) bar.invalidate();
+    };
+
+    // Surface playback doesn't invalidate the view tree. Keep exactly one
+    // wakeup, even when the player attaches late or the first copy fails.
+    private void schedule(View bar, long now) {
+        if (scheduledBar != null || !bar.hasWindowFocus() || !bar.isAttachedToWindow()) return;
+        if (bar.postDelayed(tick, Math.max(500L, nextSample - now))) scheduledBar = new WeakReference<>(bar);
+    }
 
     boolean update(View bar, ThemeNavigation palette) {
         long now = SystemClock.uptimeMillis();
@@ -40,9 +54,12 @@ final class FeedGlass {
             return false;
         }
         View previous = player == null ? null : player.get();
-        if (now < nextCheck && (now < nextSample || !bar.hasWindowFocus() || !(previous instanceof SurfaceView))
+        if (now < nextCheck && (now < nextSample || !bar.hasWindowFocus())
                 && surface == palette.surface && divider == palette.divider
-                && active && previous != null && previous.isShown() && previous.getGlobalVisibleRect(bounds)) return true;
+                && active && previous != null && previous.isShown() && previous.getGlobalVisibleRect(bounds)) {
+            schedule(bar, now);
+            return true;
+        }
         if (!active && now < nextCheck) return false;
         nextCheck = now + 200;
         View current = visiblePlayer(bar);
@@ -72,13 +89,11 @@ final class FeedGlass {
             }
         }
         if (gap != null) bottom.setBounds(0, 0, gap.getWidth(), gap.getHeight());
-        if (!pending && now >= nextSample && bar.hasWindowFocus() && Build.VERSION.SDK_INT >= 26
-                && current instanceof SurfaceView && current.isHardwareAccelerated()) {
+        if (!pending && now >= nextSample && bar.hasWindowFocus() && Build.VERSION.SDK_INT >= 26) {
             nextSample = now + 480;
-            sample((SurfaceView) current);
-            // Surface playback by itself does not necessarily invalidate the UI.
-            bar.postInvalidateDelayed(Math.max(500L, nextSample - now));
+            if (current instanceof SurfaceView || current instanceof TextureView) sample(current);
         }
+        schedule(bar, now);
         return true;
     }
 
@@ -100,30 +115,44 @@ final class FeedGlass {
                     || bounds.height() < wrapper.getHeight() / 2 || cell.findViewById(0x7f0a8843) == null) continue;
             View slot = cell.findViewById(0x7f0a5c76);
             if (!(slot instanceof ViewGroup) || !slot.isShown() || !slot.getGlobalVisibleRect(bounds)) continue;
-            ViewGroup group = (ViewGroup) slot;
-            for (int j = 0; j < group.getChildCount(); j++) {
-                View child = group.getChildAt(j);
-                if (child instanceof SurfaceView && child.isShown() && child.getGlobalVisibleRect(bounds)) return child;
-            }
-            return slot; // Other renderers get a tinted gradient only.
+            View source = renderer((ViewGroup) slot, 3);
+            return source == null ? slot : source;
         }
         return null;
     }
 
-    // One asynchronous 8x2 swatch from the player's lower edge. Never read a
-    // Window, a profile, or the UI. Retain only the blended palette.
-    private void sample(SurfaceView source) {
+    private View renderer(ViewGroup slot, int depth) {
+        for (int i = 0; i < slot.getChildCount(); i++) {
+            View child = slot.getChildAt(i);
+            if (!child.isShown() || child.getAlpha() == 0f || !child.getGlobalVisibleRect(bounds)) continue;
+            if (child instanceof SurfaceView || child instanceof TextureView) return child;
+            if (depth > 1 && child instanceof ViewGroup) {
+                View source = renderer((ViewGroup) child, depth - 1);
+                if (source != null) return source;
+            }
+        }
+        return null;
+    }
+
+    // Scale directly to a tiny grid. A crop in view coordinates can fall
+    // entirely outside a lower-resolution video buffer. Use only its bottom
+    // two rows, then clear the grid. Never sample a Window or any UI layer.
+    private void sample(View source) {
         if (source.getRootView().getLayoutParams() instanceof WindowManager.LayoutParams
                 && (((WindowManager.LayoutParams) source.getRootView().getLayoutParams()).flags
                     & WindowManager.LayoutParams.FLAG_SECURE) != 0) return;
         try {
-            Rect frame = source.getHolder().getSurfaceFrame();
-            if (frame.isEmpty() || !source.getHolder().getSurface().isValid() || source.getHandler() == null) return;
-            if (edge == null) edge = Bitmap.createBitmap(colours.length, 2, Bitmap.Config.ARGB_8888);
-            Rect strip = new Rect(0, frame.height() * 9 / 10, frame.width(), frame.height());
+            if (edge == null) edge = Bitmap.createBitmap(colours.length, 12, Bitmap.Config.ARGB_8888);
+            if (source instanceof TextureView) {
+                TextureView texture = (TextureView) source;
+                if (texture.isAvailable() && texture.getBitmap(edge) != null) shade(edge);
+                return;
+            }
+            SurfaceView video = (SurfaceView) source;
+            if (!video.getHolder().getSurface().isValid() || video.getHandler() == null) return;
             int request = generation;
             pending = true;
-            PixelCopy.request(source, strip, edge, result -> {
+            PixelCopy.request(video, edge, result -> {
                 pending = false;
                 try {
                     if (!active || request != generation) return;
@@ -141,6 +170,8 @@ final class FeedGlass {
         } catch (RuntimeException | LinkageError unavailable) {
             pending = false;
             nextSample = SystemClock.uptimeMillis() + 1500;
+        } finally {
+            if (!pending && edge != null) edge.eraseColor(Color.TRANSPARENT);
         }
     }
 
@@ -151,7 +182,8 @@ final class FeedGlass {
         for (int i = 0; i < colours.length; i++) {
             int ambient = divider;
             if (sample != null) {
-                int pair = mix(sample.getPixel(i, 0), sample.getPixel(i, 1), 128);
+                int y = sample.getHeight() - 1;
+                int pair = mix(sample.getPixel(i, y - 1), sample.getPixel(i, y), 128);
                 ambient = i == 0 ? pair : mix(last, pair, 155);
                 last = pair;
             }
@@ -160,8 +192,8 @@ final class FeedGlass {
             // Cap brightness shifts from white frames while keeping coloured
             // reflections on dark scenes. Inactive captions use a muted ink.
             int delta = Math.abs(luma(base) - luma(ambient));
-            int tinted = mix(base, ambient, Math.min(93, 37 * 255 / Math.max(1, delta)));
-            int value = mix(tinted, divider, 12 + reflection * 5);
+            int tinted = mix(base, ambient, Math.min(118, 35 * 255 / Math.max(1, delta)));
+            int value = mix(tinted, divider, 6 + reflection * 5);
             changed |= colours[i] != value;
             colours[i] = value;
         }
@@ -182,6 +214,9 @@ final class FeedGlass {
     void stop() {
         if (!active) return;
         active = false;
+        View bar = scheduledBar == null ? null : scheduledBar.get();
+        if (bar != null) bar.removeCallbacks(tick);
+        scheduledBar = null;
         generation++;
         nextCheck = 0;
         player = null;
@@ -205,9 +240,12 @@ final class FeedGlass {
             if (b.isEmpty()) return;
             paint.setShader(new LinearGradient(0, 0, b.width(), 0, colours, null, Shader.TileMode.CLAMP));
             int base = surface & 0x00ffffff;
-            light.setShader(new LinearGradient(0, 0, 0, b.height(),
-                    lower ? base | 0x24000000 : 0x0affffff,
-                    lower ? base | 0x69000000 : base | 0x24000000, Shader.TileMode.CLAMP));
+            light.setShader(lower
+                    ? new LinearGradient(0, 0, 0, b.height(), base | 0x30000000,
+                            base | 0x78000000, Shader.TileMode.CLAMP)
+                    : new LinearGradient(0, 0, 0, b.height(),
+                            new int[]{0x68ffffff, 0x1affffff, 0x05ffffff, base | 0x30000000},
+                            new float[]{0f, .022f, .34f, 1f}, Shader.TileMode.CLAMP));
             invalidateSelf();
         }
         @Override public void draw(Canvas canvas) {
