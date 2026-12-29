@@ -231,7 +231,7 @@ public final class SocialTools {
                 }
                 return;
             }
-            if (!guard) return;
+            if (!guard || expandedComment()) return;
             View comments = find(root, "ku8");
             if (visible(comments)) {
                 View input = find(comments, "kah");
@@ -250,6 +250,23 @@ public final class SocialTools {
                 View post = locateAction(root, false, true, 0);
                 if (post != null) identity(post);
             }
+        }
+
+        private boolean expandedComment() {
+            // The 48.4.2 keyboard composer is a sibling of the comments sheet.
+            // Match both branches of the same panel. fgb alone is also a share
+            // action, and neither the editor text nor a button label is needed.
+            View panel = find(find(root, "hdd"), "k99");
+            if (!visible(panel)) return false;
+            View editor = find(find(panel, "gxq"), "gxs");
+            View toolbar = find(find(panel, "ykk"), "yki");
+            if (!visible(editor) || !visible(toolbar)) return false;
+            identity(panel);
+            View send = find(toolbar, "fgb");
+            if (options.comment && visible(send) && send.isEnabled()) {
+                confirm(send, "comment:" + video, false);
+            }
+            return true;
         }
 
         private View locateAction(View view, boolean sharing, boolean post, int depth) {
