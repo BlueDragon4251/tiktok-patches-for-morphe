@@ -304,52 +304,56 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         View button = wrapper != null && wrapper.getParent() instanceof View
                 ? (View) wrapper.getParent() : null;
         boolean tux = button != null && "03IL".equals(button.getClass().getSimpleName());
-        if (tux && android.os.Build.VERSION.SDK_INT >= 33 && button.isHardwareAccelerated()
-                && button.getHeight() > 0 && button.getWidth() > 0) {
-            ActionInk.apply(button, state(button));
-            return;
-        }
+        // Leave the native wrapper, ripple and neighbouring icon on their
+        // original rendering path. Only the text view needs a contrast override.
         for (View part = title; part != null; ) {
-            Drawable bg = part.getBackground();
-            ColorStateList colors = part.getBackgroundTintList();
-            if (colors == null && bg instanceof android.graphics.drawable.GradientDrawable
-                    && android.os.Build.VERSION.SDK_INT >= 24) {
-                colors = ((android.graphics.drawable.GradientDrawable) bg).getColor();
-            }
-            int fill = colors != null ? colors.getColorForState(part.getDrawableState(), colors.getDefaultColor())
-                    : bg instanceof ColorDrawable ? ((ColorDrawable) bg).getColor() : Color.TRANSPARENT;
-            if (Color.alpha(fill) >= 240) {
+            int fill = actionFill(part);
+            if (Color.alpha(fill) > 0) {
+                if (Color.alpha(fill) < 255) {
+                    fill = ThemeEngine.compositeOver(fill, page);
+                }
                 label((TextView) title, ThemeEngine.ensureContrast(text, fill, 4.5), false);
                 return;
             }
             if (part == (tux ? button : group) || !(part.getParent() instanceof View)) break;
             part = (View) part.getParent();
         }
+        // Unfilled secondary action.
+        label((TextView) title, text, false);
     }
 
-    // The TUX wrapper paints the pill itself. Sample only its own padding and
-    // darken light lettering on a bright fill. Never sample other views.
-    private static final class ActionInk {
-        static void apply(View view, Saved state) {
-            int width = view.getWidth(), height = view.getHeight();
-            if (state.actionWidth == width && state.actionHeight == height) return;
-            android.graphics.RuntimeShader shader = new android.graphics.RuntimeShader(
-                    "uniform shader src; uniform float2 pad;" +
-                    "half4 main(float2 p){ half4 c=src.eval(p); half4 b=src.eval(pad);" +
-                    "if(c.a<0.92 || b.a<0.94) return c;" +
-                    "float3 fill=b.rgb/b.a; float3 rgb=c.rgb/c.a;" +
-                    "float3 linear=pow((fill+0.055)/1.055,float3(2.4));" +
-                    "float lum=dot(linear,float3(0.2126,0.7152,0.0722));" +
-                    "if(lum<0.18) return c;" +
-                    "float3 diff=float3(1.0)-fill;" +
-                    "float coverage=clamp(dot(rgb-fill,diff)/max(dot(diff,diff),0.002),0.0,1.0);" +
-                    "return half4(mix(rgb,fill*(1.0-coverage),smoothstep(0.0,0.18,coverage))*c.a,c.a); }");
-            shader.setFloatUniform("pad", width * .10f, height * .50f);
-            view.setRenderEffect(android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "src"));
-            state.actionWidth = width;
-            state.actionHeight = height;
+    private android.graphics.Bitmap colorProbe;
+    private android.graphics.Canvas probeCanvas;
+
+    private int actionFill(View part) {
+        Drawable bg = part.getBackground();
+        if (bg == null) return Color.TRANSPARENT;
+        ColorStateList colors = part.getBackgroundTintList();
+        if (colors == null && bg instanceof android.graphics.drawable.GradientDrawable
+                && android.os.Build.VERSION.SDK_INT >= 24) {
+            colors = ((android.graphics.drawable.GradientDrawable) bg).getColor();
         }
-        static void clear(View view) { view.setRenderEffect(null); }
+        if (colors != null) return colors.getColorForState(part.getDrawableState(), colors.getDefaultColor());
+        if (bg instanceof ColorDrawable) return ((ColorDrawable) bg).getColor();
+        // A custom TUX shape can hide its fill inside a state or ripple drawable.
+        // Draw only one point of that background, never the view or its children.
+        Rect r = bg.getBounds();
+        if (r.isEmpty() || bg instanceof android.graphics.drawable.BitmapDrawable) return Color.TRANSPARENT;
+        if (colorProbe == null) {
+            colorProbe = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888);
+            probeCanvas = new android.graphics.Canvas(colorProbe);
+        }
+        colorProbe.eraseColor(Color.TRANSPARENT);
+        int level = probeCanvas.save();
+        try {
+            probeCanvas.translate(-r.centerX(), -r.centerY());
+            bg.draw(probeCanvas);
+            return colorProbe.getPixel(0, 0);
+        } catch (RuntimeException | LinkageError unsupported) {
+            return Color.TRANSPARENT;
+        } finally {
+            probeCanvas.restoreToCount(level);
+        }
     }
 
     private void profile(View view, int depth) {
@@ -535,7 +539,7 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         ColorStateList originalTint, appliedTint;
         ColorFilter originalFilter, appliedFilter;
         android.graphics.drawable.GradientDrawable strip;
-        int stripColor, actionWidth, actionHeight;
+        int stripColor;
 
         void clearStrip(View view) {
             if (strip != null) view.getOverlay().remove(strip);
@@ -545,7 +549,6 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
 
         void restore(View view) {
             clearStrip(view);
-            if (actionWidth > 0 && android.os.Build.VERSION.SDK_INT >= 33) ActionInk.clear(view);
             if (plane != null && view.getBackground() == plane && view.getBackgroundTintList() == null) {
                 replace(view, background);
                 view.setBackgroundTintList(backgroundTint);

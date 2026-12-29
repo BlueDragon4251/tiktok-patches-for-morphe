@@ -604,7 +604,7 @@ public final class ThemeEngine {
         );
     }
 
-    private static int compositeOver(int foreground, int background) {
+    static int compositeOver(int foreground, int background) {
         int alpha = Color.alpha(foreground);
         if (alpha >= 255) return opaque(foreground);
         if (alpha <= 0) return opaque(background);

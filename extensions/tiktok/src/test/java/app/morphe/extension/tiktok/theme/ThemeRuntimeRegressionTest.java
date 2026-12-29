@@ -266,6 +266,11 @@ public class ThemeRuntimeRegressionTest {
         selected.setSelected(true);
         FrameLayout page = block(block(results, 0x7f0a9b13), 0x7f0a7098);
         FrameLayout list = block(page, 0x7f0a45e9);
+        FrameLayout card = block(list, 0x7f0a7177);
+        FrameLayout metadata = block(block(card, 0x7f0a1fec), 0x7f0a0863);
+        contrastLabel(metadata, 0x7f0a0864);
+        android.widget.TextView date = contrastLabel(metadata, 0x7f0a9232);
+        android.widget.TextView unrelatedDate = contrastLabel(card, 0x7f0a9232);
         FrameLayout top = block(list, 0x7f0a70eb);
         android.widget.TextView heading = contrastLabel(top, 0x7f0a70ea);
         FrameLayout nested = block(top, 0x7f0a70e8);
@@ -277,6 +282,8 @@ public class ThemeRuntimeRegressionTest {
         android.widget.TextView follow = contrastLabel(user, 0x7f0a6a49);
         android.widget.ImageView photo = contrastImage(user, 0x7f0a2cfe);
         ThemePanelContrast.visible(decor);
+        assertEquals(ThemeEngine.secondaryTextColor(activity), date.getCurrentTextColor());
+        assertEquals(Color.BLACK, unrelatedDate.getCurrentTextColor());
         assertEquals(ThemeEngine.textColor(activity), selected.getCurrentTextColor());
         assertEquals(ThemeEngine.secondaryTextColor(activity), unselected.getCurrentTextColor());
         assertEquals(ThemeEngine.textColor(activity), heading.getCurrentTextColor());
@@ -297,6 +304,7 @@ public class ThemeRuntimeRegressionTest {
         assertEquals(Color.BLACK, follow.getCurrentTextColor());
         assertNull(photo.getColorFilter());
         ThemePanelContrast.restore(decor);
+        assertEquals(Color.BLACK, date.getCurrentTextColor());
         assertNull(clear.getColorFilter());
         assertEquals(Color.BLACK, title.getCurrentTextColor());
     }
@@ -330,6 +338,22 @@ public class ThemeRuntimeRegressionTest {
         decor.getViewTreeObserver().dispatchOnGlobalLayout();
         decor.getViewTreeObserver().dispatchOnPreDraw();
         assertEquals(Color.WHITE, action.getCurrentTextColor());
+    }
+
+    @Test
+    public void profileMenuArrowRestoresWithoutTintingAnUnrelatedTitle() {
+        FrameLayout nav = block(block(profile, 0x7f0a5249), 0x7f0a5268);
+        android.widget.TextView title = contrastLabel(block(nav, 0x7f0a5259), 0x7f0a5257);
+        title.setCompoundDrawablesRelative(null, null, new ColorDrawable(Color.BLACK), null);
+        android.widget.TextView other = contrastLabel(nav, 0x7f0a5257);
+        other.setCompoundDrawablesRelative(null, null, new ColorDrawable(Color.BLACK), null);
+        ThemeNavigation palette = new ThemeNavigation();
+        palette.refresh(activity, "arctic_blue");
+        palette.header(nav);
+        assertEquals(ThemeEngine.textColor(activity), title.getCompoundDrawableTintList().getDefaultColor());
+        assertNull(other.getCompoundDrawableTintList());
+        palette.restore();
+        assertNull(title.getCompoundDrawableTintList());
     }
 
     @Test
@@ -516,6 +540,29 @@ public class ThemeRuntimeRegressionTest {
         assertNull(body.getBackground());
         ThemePanelContrast.restore(decor);
         assertEquals(Color.WHITE, ((ColorDrawable) frame.getBackground()).getColor());
+    }
+
+    @Test
+    public void feedSearchRequiresTheMagnifierAndOnlyTouchesTheSearchStrip() {
+        FrameLayout container = block(block(profile, 0x7f0a3be4), 0x7f0a19d9);
+        FrameLayout strip = block(container, 0x7f0a2b85);
+        FrameLayout row = block(strip, 0x7f0a70cb);
+        android.widget.TextView caption = contrastLabel(row, 0x7f0a70ca);
+        android.widget.TextView unrelated = contrastLabel(container, 0x7f0a70ca);
+        ThemePanelContrast.visible(decor);
+        assertEquals(Color.BLACK, caption.getCurrentTextColor());
+        android.widget.ImageView lens = contrastImage(row, 0x7f0a19d1);
+        android.widget.ImageView arrow = contrastImage(strip, 0x7f0a7003);
+        ThemePanelContrast.visible(decor);
+        assertTrue(ThemePanelContrast.ownsPlane(strip));
+        assertEquals(ThemeEngine.textColor(activity), caption.getCurrentTextColor());
+        assertEquals(Color.BLACK, unrelated.getCurrentTextColor());
+        assertNotNull(lens.getColorFilter());
+        assertNotNull(arrow.getColorFilter());
+        ThemePanelContrast.restore(decor);
+        assertNull(strip.getBackground());
+        assertNull(lens.getColorFilter());
+        assertEquals(Color.BLACK, caption.getCurrentTextColor());
     }
 
     @Test

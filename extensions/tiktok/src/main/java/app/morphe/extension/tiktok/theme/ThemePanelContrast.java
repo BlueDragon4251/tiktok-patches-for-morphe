@@ -350,6 +350,19 @@ final class ThemePanelContrast {
                 plane(strip);
                 playlist((ViewGroup) strip, 0);
             }
+            // Same host, different content. This is the suggested search below
+            // the caption, distinct from a playlist and from the video itself.
+            View query = container == null ? null : container.findViewById(0x7f0a2b85);
+            if (onscreen(query)) {
+                View row = query.findViewById(0x7f0a70cb);
+                if (row != null && row.findViewById(0x7f0a70ca) instanceof TextView
+                        && row.findViewById(0x7f0a19d1) instanceof ImageView) {
+                    plane(query);
+                    caption(row, 0x7f0a70ca, text);
+                    symbol(row, 0x7f0a19d1, text);
+                    symbol(query, 0x7f0a7003, text);
+                }
+            }
             return;
         }
 
@@ -571,6 +584,11 @@ final class ThemePanelContrast {
                     symbol(item, 0x7f0a40d0, secondary);
                     View nested = item.findViewById(0x7f0a70e8);
                     if (nested instanceof ViewGroup) userMatches((ViewGroup) nested, 0);
+                } else if (item.getId() == 0x7f0a7177) { // xlq: video hit, with or without a description
+                    View footer = item.findViewById(0x7f0a1fec);
+                    View meta = footer == null ? null : footer.findViewById(0x7f0a0863);
+                    if (meta != null && meta.findViewById(0x7f0a0864) instanceof TextView)
+                        caption(meta, 0x7f0a9232, secondary); // publish time under the author name
                 } else if (item.getId() == View.NO_ID && item instanceof ViewGroup
                         && item.findViewById(0x7f0a7033) != null) {
                     if (!ownsPlane(list)) plane(list);
@@ -814,10 +832,13 @@ final class ThemePanelContrast {
                 && named(header, "rsd") instanceof TextView && named(header, "rsp") != null
                 && Build.VERSION.SDK_INT >= 33 && bar.isHardwareAccelerated();
         if (nativeBar) {
-            LiveInk.button(bar, panel.text, panel.surface | Color.BLACK);
-        } else {
-            panel.sheetHeader(header);
+            try {
+                LiveInk.button(bar, panel.text, panel.surface | Color.BLACK);
+            } catch (RuntimeException | LinkageError unavailable) {
+                nativeBar = false;
+            }
         }
+        if (!nativeBar) panel.sheetHeader(header);
         // Retain rounded corners and leave the dimmed area above if1 transparent.
         for (View part = nativeBar ? sheet : header; part != window && part != null; ) {
             panel.tintBacking(part, panel.surface | Color.BLACK);
