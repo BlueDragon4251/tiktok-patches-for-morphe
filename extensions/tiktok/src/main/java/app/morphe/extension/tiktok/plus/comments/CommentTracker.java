@@ -1,0 +1,211 @@
+package app.morphe.extension.tiktok.plus.comments;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.os.SystemClock;
+import android.view.View;
+import android.widget.Toast;
+
+import app.morphe.extension.tiktok.plus.BlueTools;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+/** Tracks only visible, bound native comment cells. Runs on the UI thread. */
+public final class CommentTracker {
+    private static final WeakHashMap<View, Cell> cells = new WeakHashMap<>();
+    private static final List<Cell> visible = new ArrayList<>();
+    private static final HashSet<String> notified = new HashSet<>();
+    private static String owner = "", video = "";
+    private static Visits visit;
+    private static long lastVisible;
+
+    private CommentTracker() {}
+
+    static final class Cell {
+        final String id, root, aid, snippet;
+        final long created;
+        final ColorDrawable stripe = new ColorDrawable();
+        int top;
+        boolean attached;
+        Cell(Object model) {
+            id = read(model, "getCid");
+            aid = read(model, "getAwemeId");
+            String parent = read(model, "getRootCommentId");
+            if (!valid(parent)) parent = read(model, "getReplyId");
+            if (!valid(parent)) parent = read(model, "getDirectReplyCid");
+            root = valid(parent) ? parent : id;
+            String value = read(model, "getText").replace('\n', ' ').trim();
+            snippet = value.isEmpty() ? "Comment …" + id.substring(Math.max(0, id.length() - 6))
+                    : value.substring(0, value.offsetByCodePoints(0, Math.min(64, value.codePointCount(0, value.length()))));
+            long seconds;
+            try { seconds = Long.parseLong(read(model, "getCreateTime")); }
+            catch (NumberFormatException ignored) { seconds = 0; }
+            created = seconds;
+        }
+        void remove(View view) {
+            if (attached) view.getOverlay().remove(stripe);
+            attached = false;
+        }
+        void mark(View view, boolean fresh, boolean watched) {
+            if (!fresh && !watched) { remove(view); return; }
+            int width = Math.max(2, Math.round(view.getResources().getDisplayMetrics().density * 3));
+            int x = view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? view.getWidth() - width : 0;
+            int color = fresh ? Color.rgb(0, 204, 207) : Color.rgb(166, 119, 255);
+            if (stripe.getColor() != color) stripe.setColor(color);
+            stripe.setBounds(x, width, x + width, Math.max(width, view.getHeight() - width));
+            if (!attached) { view.getOverlay().add(stripe); attached = true; }
+        }
+    }
+
+    private static String read(Object object, String name) {
+        try {
+            Method method = object.getClass().getMethod(name);
+            method.setAccessible(true);
+            Object result = method.invoke(object);
+            return result == null ? "" : result.toString();
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) { return ""; }
+    }
+    static boolean valid(String value) { return value != null && value.matches("[1-9][0-9]{0,24}"); }
+
+    public static void bind(View view, Object manager) {
+        if (view == null || !BlueTools.enabled("comments")) return;
+        try {
+            Cell old = cells.remove(view);
+            if (old != null) old.remove(view);
+            if (manager == null) return;
+            for (Field field : manager.getClass().getDeclaredFields()) {
+                if (!field.getType().getName().equals("com.ss.android.ugc.aweme.comment.model.Comment")) continue;
+                field.setAccessible(true);
+                Object model = field.get(manager);
+                if (model == null) continue;
+                Cell row = new Cell(model);
+                if (valid(row.id) && valid(row.aid)) cells.put(view, row);
+                return;
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {}
+    }
+
+    public static void tick(Activity activity) {
+        long now = SystemClock.elapsedRealtime();
+        String account = BlueTools.account();
+        if (!account.equals(owner)) {
+            if (!owner.isEmpty()) disable();
+            owner = account;
+        }
+        if (account.isEmpty()) return;
+        Rect bounds = new Rect();
+        visible.clear();
+        for (Map.Entry<View, Cell> item : cells.entrySet()) {
+            View v = item.getKey();
+            Cell row = item.getValue();
+            if (v == null) continue;
+            if (!v.isAttachedToWindow() || !v.isShown() || !v.hasWindowFocus() ||
+                    !v.getGlobalVisibleRect(bounds) || bounds.height() < 12 ||
+                    v.getApplicationWindowToken() != activity.getWindow().getDecorView().getApplicationWindowToken()) {
+                row.remove(v);
+                continue;
+            }
+            if (visible.isEmpty()) {
+                if (!video.equals(row.aid) || visit == null || now - lastVisible > 2500) {
+                    video = row.aid;
+                    notified.clear();
+                    visit = new Visits(activity, account, video, System.currentTimeMillis() / 1000L);
+                }
+                lastVisible = now;
+            }
+            if (!video.equals(row.aid)) { row.remove(v); continue; }
+            row.top = bounds.top;
+            visible.add(row);
+            boolean watched = visit.watched(row.root);
+            boolean fresh = visit.isNew(row.created);
+            row.mark(v, fresh, watched);
+            if (fresh && watched && !row.root.equals(row.id) && notified.add(row.root)) {
+                Toast.makeText(activity, "New reply in a saved discussion", Toast.LENGTH_SHORT).show();
+            }
+        }
+        java.util.Collections.sort(visible, (a, b) -> Integer.compare(a.top, b.top));
+    }
+
+    public static void open(Activity activity) {
+        if (BlueTools.account().isEmpty()) {
+            Toast.makeText(activity, "Sign in to track discussions", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String account = BlueTools.account();
+        final Visits session = visit;
+        List<Cell> rows = new ArrayList<>(visible);
+        ArrayList<String> labels = new ArrayList<>();
+        if (session != null && owner.equals(account)) for (Cell row : rows) {
+            labels.add((session.watched(row.root) ? "★ " : "☆ ") +
+                    (session.isNew(row.created) ? "NEW · " : "") + row.snippet);
+        }
+        if (labels.isEmpty()) { saved(activity, account); return; }
+        new AlertDialog.Builder(activity)
+                .setTitle("Tap a thread to save or remove it")
+                .setItems(labels.toArray(new String[0]), (d, i) -> {
+                    if (!account.equals(BlueTools.account()) || session != visit) return;
+                    String root = rows.get(i).root;
+                    boolean save = !session.watched(root);
+                    session.watch(root, save);
+                    Toast.makeText(activity, save ? "Discussion saved" : "Discussion removed", Toast.LENGTH_SHORT).show();
+                }).setPositiveButton("Saved discussions", (d, i) -> saved(activity, account))
+                .setNegativeButton("Close", null).show();
+    }
+
+    private static void saved(Activity a, String account) {
+        if (!account.equals(BlueTools.account())) return;
+        List<String> ids = Visits.bookmarks(a, account);
+        AlertDialog.Builder dialog = new AlertDialog.Builder(a).setTitle("Saved discussions");
+        if (ids.isEmpty()) dialog.setMessage("Open comments and tap BlueIT to save a thread. Cyan marks new comments since your previous visit. Purple marks saved threads. Updates are checked when you view replies.");
+        else {
+            List<String> labels = new ArrayList<>();
+            for (String id : ids) labels.add("Video " + id.replace("/", "\nThread "));
+            dialog.setItems(labels.toArray(new String[0]), (d, i) -> {
+                if (!account.equals(BlueTools.account())) return;
+                String id = ids.get(i);
+                String[] parts = id.split("/");
+                if (parts.length != 2 || !valid(parts[0]) || !valid(parts[1])) return;
+                new AlertDialog.Builder(a).setTitle("Saved discussion").setMessage(labels.get(i))
+                        .setPositiveButton("Open video", (dd, j) -> {
+                            if (!account.equals(BlueTools.account())) return;
+                            try {
+                                Uri link = Uri.parse("snssdk1233://aweme/detail/" + parts[0])
+                                        .buildUpon().appendQueryParameter("comment_id", parts[1])
+                                        .appendQueryParameter("show_comment", "1").build();
+                                a.startActivity(new Intent(Intent.ACTION_VIEW, link).setPackage(a.getPackageName()));
+                            } catch (RuntimeException e) {
+                                Toast.makeText(a, "Video unavailable", Toast.LENGTH_SHORT).show();
+                            }
+                        }).setNeutralButton("Remove", (dd, j) -> {
+                            if (account.equals(BlueTools.account())) Visits.remove(a, account, id);
+                        }).setNegativeButton("Cancel", null).show();
+            });
+        }
+        dialog.setNegativeButton("Close", null).show();
+    }
+
+    public static void disable() {
+        for (Map.Entry<View, Cell> item : cells.entrySet()) {
+            View v = item.getKey();
+            if (v != null) item.getValue().remove(v);
+        }
+        cells.clear();
+        visible.clear();
+        notified.clear();
+        visit = null;
+        owner = video = "";
+    }
+    public static void clear(Context context) { disable(); Visits.clear(context); }
+}
