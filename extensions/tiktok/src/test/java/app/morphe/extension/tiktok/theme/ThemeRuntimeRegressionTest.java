@@ -137,7 +137,8 @@ public class ThemeRuntimeRegressionTest {
         assertEquals(Color.WHITE, tab.getCurrentTextColor());
         assertEquals(Color.WHITE, action.getCurrentTextColor());
         assertEquals(Color.MAGENTA, counter.getCurrentTextColor());
-        assertNotNull(tabs.getBackground());
+        assertNull(tabs.getBackground());
+        assertTrue(tab.getShadowRadius() > 0f);
         ThemeStateStore.saveUserPreset(activity, "default");
         FeedOverlayContrast.refresh(profile);
         assertNull(tabs.getBackground());
@@ -659,8 +660,11 @@ public class ThemeRuntimeRegressionTest {
         block(strip, View.NO_ID).addView(label);
         ThemePanelContrast.visible(decor);
         assertEquals(Color.BLACK, label.getCurrentTextColor());
-        block(strip, 0x7f0a19d7);
+        FrameLayout play = block(strip, 0x7f0a19d7);
+        android.widget.TextView all = contrastLabel(block(play, View.NO_ID), 0x7f0a125d);
         ThemePanelContrast.visible(decor);
+        assertTrue(Color.alpha(((ColorDrawable) strip.getBackground()).getColor()) < 255);
+        assertEquals(ThemeEngine.textColor(activity), all.getCurrentTextColor());
         assertTrue(ThemePanelContrast.ownsPlane(strip));
         assertEquals(ThemeEngine.textColor(activity), label.getCurrentTextColor());
         ThemePanelContrast.restore(decor);
@@ -892,6 +896,121 @@ public class ThemeRuntimeRegressionTest {
         ThemePanelContrast.restore(host);
         assertSame(white, wrapper.getBackground());
         assertNull(column.getBackground());
+    }
+
+    @Test
+    public void downloadDialogRestylesLateRecipientsWithoutTintingPhotosOrSharingApps() throws Exception {
+        Field resourceNames = ThemePanelContrast.class.getDeclaredField("NAMES");
+        resourceNames.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        android.util.SparseArray<String> names = (android.util.SparseArray<String>) resourceNames.get(null);
+        int key = 0x7f0aff00;
+        String[] entries = {"yau","ybb","yay","yax","iud","y66","hd5","nsj","xv6","ipe","if1","hkb"};
+        for (int i = 0; i < entries.length; i++) names.put(key + i, entries[i]);
+        try {
+            FrameLayout scrim = block(profile, key + 11);
+            scrim.setBackgroundColor(Color.BLACK);
+            FrameLayout sheet = block(block(scrim, key + 10), key);
+            FrameLayout header = block(block(sheet, key + 1), ThemeNavigation.CONTENT);
+            android.widget.TextView heading = contrastLabel(block(header, 0x7f0a5259), 0x7f0a5257);
+            heading.setText("Teilen bei");
+            FrameLayout content = block(block(block(sheet, key + 2), key + 3), key + 4);
+            FrameLayout carousel = block(block(content, key + 5), 0x7f0a14fa);
+            android.widget.ImageView logo = contrastImage(carousel, 0x7f0a746f);
+            android.widget.TextView section = contrastLabel(content, key + 8);
+            FrameLayout gap = block(content, key + 9);
+            gap.setBackgroundColor(Color.WHITE);
+            ThemePanelContrast.recognizeDialog(profile);
+            assertFalse(ThemePanelContrast.ownsPlane(content));
+            assertEquals(Color.BLACK, heading.getCurrentTextColor());
+            FrameLayout list = block(content, key + 6);
+            list.setBackgroundColor(Color.WHITE);
+            ThemePanelContrast.recognizeDialog(profile);
+            assertTrue(ThemePanelContrast.ownsPlane(content));
+            assertTrue(ThemePanelContrast.ownsPlane(gap));
+            assertTrue(ThemePanelContrast.ownsPlane(list));
+            assertEquals(ThemeEngine.textColor(activity), heading.getCurrentTextColor());
+            assertEquals(ThemeEngine.textColor(activity), section.getCurrentTextColor());
+            FrameLayout row = block(list, key + 7);
+            row.setBackgroundColor(Color.WHITE);
+            android.widget.ImageView avatar = contrastImage(row, View.NO_ID);
+            android.widget.TextView name = contrastLabel(row, 0x7f0a5240);
+            android.widget.Button send = new android.widget.Button(activity);
+            send.setId(0x7f0a106f);
+            send.setBackgroundColor(Color.WHITE);
+            send.setTextColor(Color.WHITE);
+            row.addView(send);
+            ThemePanelContrast.visible(profile);
+            assertEquals(ThemeEngine.textColor(activity), name.getCurrentTextColor());
+            assertEquals(ThemeEngine.surfaceColor(activity) | Color.BLACK, row.getBackgroundTintList().getDefaultColor());
+            assertEquals(ThemeEngine.dividerColor(activity), send.getBackgroundTintList().getDefaultColor());
+            assertEquals(ThemeEngine.textColor(activity), send.getCurrentTextColor());
+            assertNull(avatar.getColorFilter());
+            assertNull(logo.getColorFilter());
+            assertNull(scrim.getBackgroundTintList());
+            name.setTextColor(Color.RED);
+            send.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.CYAN));
+            ThemePanelContrast.visible(profile);
+            assertEquals(ThemeEngine.textColor(activity), name.getCurrentTextColor());
+            assertEquals(Color.BLACK, send.getCurrentTextColor());
+            ThemePanelContrast.restore(profile);
+            assertEquals(Color.RED, name.getCurrentTextColor());
+            assertEquals(Color.WHITE, send.getCurrentTextColor());
+            assertEquals(Color.CYAN, send.getBackgroundTintList().getDefaultColor());
+            assertEquals(Color.WHITE, ((ColorDrawable) list.getBackground()).getColor());
+            assertNull(row.getBackgroundTintList());
+        } finally {
+            for (int i = 0; i < entries.length; i++) names.remove(key + i);
+        }
+    }
+
+    @Test
+    public void feedHeaderIsTransparentAndRestoresTikTokDrawables() {
+        FrameLayout feed = block(profile, 0x7f0a2d3a);
+        android.widget.ImageView shadow = contrastImage(feed, 0x7f0a867f);
+        shadow.setAlpha(.65f);
+        FrameLayout header = block(feed, 0x7f0a8624);
+        View status = block(header, 0x7f0a7b2e);
+        FrameLayout wrapper = block(header, View.NO_ID);
+        FrameLayout tabs = block(wrapper, 0x7f0a6d86);
+        android.widget.TextView label = contrastLabel(tabs, android.R.id.text1);
+        for (View part : new View[]{tabs, wrapper, status}) part.setBackgroundColor(Color.BLACK);
+        FeedOverlayContrast.refresh(feed);
+        for (View part : new View[]{tabs, wrapper, status})
+            assertEquals(Color.TRANSPARENT, ((ColorDrawable) part.getBackground()).getColor());
+        assertEquals(0f, shadow.getAlpha(), .01f);
+        assertEquals(Color.WHITE, label.getCurrentTextColor());
+        assertTrue(label.getShadowRadius() > 0);
+        ThemeStateStore.saveUserPreset(activity, "default");
+        FeedOverlayContrast.refresh(feed);
+        for (View part : new View[]{tabs, wrapper, status})
+            assertEquals(Color.BLACK, ((ColorDrawable) part.getBackground()).getColor());
+        assertEquals(.65f, shadow.getAlpha(), .01f);
+    }
+
+    @Test
+    public void navigationGlassNeedsAVisiblePlayerAndRestoresOnDefault() {
+        FrameLayout column = block(profile, 0x7f0a4c43);
+        FrameLayout wrap = block(column, 0x7f0a9a2c);
+        wrap.layout(0, 0, 350, 240);
+        FrameLayout cell = block(block(wrap, 0x7f0a9b0f), 0x7f0a9a4f);
+        block(cell, 0x7f0a8843);
+        View player = block(cell, 0x7f0a5c76);
+        FrameLayout nav = block(column, ThemeNavigation.BOTTOM);
+        nav.layout(0, 240, 350, 300);
+        nav.setBackgroundColor(Color.RED);
+        Drawable original = nav.getBackground();
+        ThemeNavigation palette = new ThemeNavigation();
+        palette.refresh(activity, "arctic_blue");
+        player.setVisibility(View.GONE);
+        assertFalse(new FeedGlass().update(nav, palette));
+        player.setVisibility(View.VISIBLE);
+        ThemeNativeTargets.navigation(nav);
+        assertFalse(nav.getBackground() instanceof ColorDrawable);
+        assertNotNull(nav.getBackground());
+        ThemeStateStore.saveUserPreset(activity, "default");
+        ThemeNativeTargets.navigation(nav);
+        assertSame(original, nav.getBackground());
     }
 
     @Test

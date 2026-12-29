@@ -298,6 +298,10 @@ final class ThemePanelContrast {
                 restore(root);
                 return;
             }
+            // Only rescan windows already identified as the post-save dialog.
+            // The recipient adapter can populate or recycle rows after focus changes.
+            Saved state = CHANGES.get(root);
+            if (state != null && state.downloadSheet && nativeSheet(root)) return;
             ThemePanelContrast panel = new ThemePanelContrast(root.getContext());
             // Search can reset the same navigation inset even if Friends is off screen.
             panel.bottomInset(root);
@@ -389,8 +393,10 @@ final class ThemePanelContrast {
             View container = node.findViewById(0x7f0a19d9);
             View strip = container == null ? null : container.findViewById(0x7f0a6dc1);
             if (onscreen(strip) && strip instanceof ViewGroup && strip.findViewById(0x7f0a19d7) != null) {
-                plane(strip);
+                feedStrip(strip, node);
                 playlist((ViewGroup) strip, 0);
+                actionLabel(strip.findViewById(0x7f0a125d), surface | Color.BLACK,
+                        ThemeEngine.dividerColor(strip.getContext())); // fto, play all
             }
             // Same host, different content. This is the suggested search below
             // the caption, distinct from a playlist and from the video itself.
@@ -399,7 +405,7 @@ final class ThemePanelContrast {
                 View row = query.findViewById(0x7f0a70cb);
                 if (row != null && row.findViewById(0x7f0a70ca) instanceof TextView
                         && row.findViewById(0x7f0a19d1) instanceof ImageView) {
-                    plane(query);
+                    feedStrip(query, node);
                     caption(row, 0x7f0a70ca, text);
                     symbol(row, 0x7f0a19d1, text);
                     symbol(query, 0x7f0a7003, text);
@@ -408,6 +414,18 @@ final class ThemePanelContrast {
             return;
         }
 
+    }
+
+    // Both strips sit over actual video pixels. Avoid stacking opaque parents
+    // behind them, but leave the player, seek bar, and widget host alone.
+    private void feedStrip(View strip, View host) {
+        int alpha = Math.max(158, Math.min(179, Color.alpha(surface)));
+        plane(strip, (surface & 0x00ffffff) | (alpha << 24));
+        View parent = strip;
+        for (int i = 0; i < 5 && parent != host && parent.getParent() instanceof View; i++) {
+            parent = (View) parent.getParent();
+            if (parent.getBackground() != null) plane(parent, Color.TRANSPARENT);
+        }
     }
 
     private void bottomInset(View root) {
@@ -812,7 +830,7 @@ final class ThemePanelContrast {
             for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
                 if (window == owner || !window.isShown() || !window.isAttachedToWindow()
                         || !owner.getContext().getPackageName().equals(window.getContext().getPackageName())) continue;
-                if (!accountSheet(window) && !searchSheet(owner, window)) {
+                if (!nativeSheet(window) && !searchSheet(owner, window)) {
                     shareControls(window);
                 }
             }
@@ -869,9 +887,9 @@ final class ThemePanelContrast {
         return id == 0 ? null : root.findViewById(id);
     }
 
-    // The account picker is a separate window. Match its structure, including an
-    // account row, before touching any sheet surfaces. No usernames are inspected.
-    private static boolean accountSheet(View window) {
+    // Both the account picker and the dialog after saving a video use this
+    // shell. Identify the content before changing any part of the window.
+    private static boolean nativeSheet(View window) {
         View header = window.findViewById(ThemeNavigation.CONTENT);
         if (header == null) return false;
         View sheet = header;
@@ -880,6 +898,9 @@ final class ThemePanelContrast {
             sheet = (View) sheet.getParent();
         }
         if (!(sheet instanceof ViewGroup) || !"yau".equals(name(sheet))) return false;
+        View scroll = directChild(sheet, "yay");
+        View content = directChild(directChild(scroll, "yax"), "iud");
+        if (content != null && downloadShare(window, sheet, header, content)) return true;
         View body = named(sheet, "yax");
         View row = body == null ? null : named(body, "ntz");
         if (row == null || named(row, "e33") == null || !(named(row, "pcf") instanceof TextView)
@@ -901,13 +922,7 @@ final class ThemePanelContrast {
             }
         }
         if (!nativeBar) panel.sheetHeader(header);
-        // Retain rounded corners and leave the dimmed area above if1 transparent.
-        for (View part = nativeBar ? sheet : header; part != window && part != null; ) {
-            panel.tintBacking(part, panel.surface | Color.BLACK);
-            if ("if1".equals(name(part)) || !(part.getParent() instanceof View)) break;
-            part = (View) part.getParent();
-            if ("hkb".equals(name(part))) break;
-        }
+        panel.sheetBacking(window, nativeBar ? sheet : header);
         ViewGroup list = (ViewGroup) row.getParent();
         panel.plane(body);
         panel.plane(list);
@@ -926,6 +941,80 @@ final class ThemePanelContrast {
         panel.systemBars(window);
         panel.sheetInset(window, sheet);
         return true;
+    }
+
+    // 48.4.2: an app carousel and a separate recipient list below it.
+    // Never use the translated heading or a recipient's name as a discriminator.
+    private static boolean downloadShare(View window, View sheet, View header, View content) {
+        View bar = directChild(sheet, "ybb");
+        View apps = directChild(content, "y66");
+        View carousel = apps == null ? null : apps.findViewById(0x7f0a14fa); // gar
+        View recipients = directChild(content, "hd5");
+        if (bar == null || bar.findViewById(ThemeNavigation.CONTENT) != header
+                || !(header.findViewById(0x7f0a5257) instanceof TextView)
+                || !(carousel instanceof ViewGroup) || !(recipients instanceof ViewGroup)
+                || !sheet.isShown()) return false;
+        if ("default".equals(ThemeStateStore.currentPreset(window.getContext()))) return true;
+        Saved state = CHANGES.get(window);
+        if (state == null) state = save(window);
+        if (!state.downloadSheet) {
+            state.downloadSheet = true;
+            CommentSurface.watch(window);
+        }
+        ThemePanelContrast panel = new ThemePanelContrast(window.getContext());
+        panel.sheetBacking(window, header);
+        panel.sheetHeader(header);
+        panel.backTo(content, sheet);
+        panel.plane(apps);
+        panel.plane(carousel);
+        ViewGroup icons = (ViewGroup) carousel;
+        for (int i = 0; i < icons.getChildCount(); i++) {
+            panel.caption(icons.getChildAt(i), 0x7f0a7470, panel.text); // y6a, leave y69 intact
+        }
+        View gap = directChild(content, "ipe");
+        if (gap != null) panel.plane(gap);
+        View title = directChild(content, "xv6");
+        if (title instanceof TextView) {
+            panel.plane(title);
+            panel.ink((TextView) title, panel.text);
+        }
+        panel.recipientRows((ViewGroup) recipients);
+        panel.systemBars(window);
+        panel.sheetInset(window, sheet);
+        return true;
+    }
+
+    private void recipientRows(ViewGroup list) {
+        plane(list);
+        int base = surface | Color.BLACK;
+        int divider = ThemeEngine.dividerColor(list.getContext());
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View row = list.getChildAt(i);
+            if (!"nsj".equals(name(row))) continue;
+            tintBacking(row, base);
+            caption(row, 0x7f0a5240, text); // rrr
+            View line = directChild(row, "n25");
+            if (line != null) tintBacking(line, divider);
+            actionLabel(row.findViewById(0x7f0a106f), base, divider); // fgb, only inside this recipient row
+        }
+    }
+
+    private void actionLabel(View button, int base, int neutralTint) {
+        if (!(button instanceof TextView) || button instanceof EditText) return;
+        tintBacking(button, neutralTint);
+        ColorStateList tint = button.getBackgroundTintList();
+        int fill = tint == null || button.getBackground() == null ? base : ThemeEngine.compositeOver(
+                tint.getColorForState(button.getDrawableState(), tint.getDefaultColor()), base);
+        ink((TextView) button, ThemeEngine.ensureContrast(text, fill, 4.5));
+    }
+
+    // Retain rounded corners and leave the dimmed area above if1 transparent.
+    private void sheetBacking(View window, View part) {
+        while (part != null && part != window && !"hkb".equals(name(part))) {
+            tintBacking(part, surface | Color.BLACK);
+            if ("if1".equals(name(part)) || !(part.getParent() instanceof View)) break;
+            part = (View) part.getParent();
+        }
     }
 
     private void sheetHeader(View header) {
@@ -979,7 +1068,7 @@ final class ThemePanelContrast {
     }
 
     static void recognizeDialog(View window) {
-        if (accountSheet(window)) return;
+        if (nativeSheet(window)) return;
         // Only fixed TikTok headings, no matching on recipient names or text in input fields.
         java.util.ArrayDeque<View> queue = new java.util.ArrayDeque<>();
         queue.add(window);
@@ -1081,10 +1170,17 @@ final class ThemePanelContrast {
     }
 
     private static boolean child(ViewGroup group, String id) {
+        return directChild(group, id) != null;
+    }
+
+    private static View directChild(View parent, String id) {
+        if (!(parent instanceof ViewGroup)) return null;
+        ViewGroup group = (ViewGroup) parent;
         for (int i = 0; i < group.getChildCount(); i++) {
-            if (id.equals(name(group.getChildAt(i)))) return true;
+            View child = group.getChildAt(i);
+            if (id.equals(name(child))) return child;
         }
-        return false;
+        return null;
     }
 
     // Both the sheet and its nested list are ku8 -> qb_. Only the outer pair
@@ -1378,9 +1474,12 @@ final class ThemePanelContrast {
     }
 
     private void plane(View view) {
+        plane(view, surface | Color.BLACK);
+    }
+
+    private void plane(View view, int color) {
         Saved state = CHANGES.get(view);
         Drawable current = view.getBackground();
-        int color = surface | 0xff000000;
         if (state != null && state.plane != null && current == state.plane
                 && state.plane.getColor() == color && view.getBackgroundTintList() == null) return;
         if (state == null) state = save(view);
@@ -1438,7 +1537,7 @@ final class ThemePanelContrast {
         android.graphics.ColorFilter filter, appliedFilter, nativeFilter;
         int filterColor, liveWidth, liveColor, oldShadow, layerBg, layerFg;
         float oldRadius, radius, dx, dy;
-        boolean layer, buttonEffect;
+        boolean layer, buttonEffect, downloadSheet;
         SearchLens lens;
         ColorStateList nativeHint, hint;
         ColorDrawable plane, inset, marker;

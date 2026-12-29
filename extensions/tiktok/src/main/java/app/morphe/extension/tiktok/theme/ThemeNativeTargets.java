@@ -84,6 +84,10 @@ public final class ThemeNativeTargets {
     }
 
     private static void color(View view, int value, Target target) {
+        background(view, value, null, target);
+    }
+
+    private static void background(View view, int value, Drawable replacement, Target target) {
         Drawable current = view.getBackground();
         Fill fill = target.fills.get(view);
         boolean changedInPlace = fill != null && current == fill.applied && current instanceof ColorDrawable
@@ -95,7 +99,9 @@ public final class ThemeNativeTargets {
         } else if (view.getBackgroundTintList() != null) {
             fill.tint = view.getBackgroundTintList();
         }
-        if (!(current instanceof ColorDrawable) || ((ColorDrawable) current).getColor() != value) {
+        if (replacement != null) {
+            if (current != replacement) view.setBackground(replacement);
+        } else if (!(current instanceof ColorDrawable) || ((ColorDrawable) current).getColor() != value) {
             // Do not mutate TikTok's ColorDrawable: keep the native snapshot intact for Default.
             view.setBackground(new ColorDrawable(value));
         }
@@ -166,6 +172,7 @@ public final class ThemeNativeTargets {
         final WeakReference<View> reference;
         WeakReference<View> profileHeader;
         final ThemeNavigation palette;
+        FeedGlass glass;
         final int[] position = new int[2], origin = new int[2];
         final int kind;
         ViewTreeObserver observer;
@@ -208,6 +215,7 @@ public final class ThemeNativeTargets {
             } catch (Throwable ignored) { }
         }
         void detach() {
+            if (glass != null) glass.stop();
             if (observer != null && observer.isAlive()) {
                 observer.removeOnPreDrawListener(this);
                 observer.removeOnScrollChangedListener(this);
@@ -284,7 +292,13 @@ public final class ThemeNativeTargets {
                 page(view, false, this);
                 ThemePanelContrast.search(view);
             } else if (enabled && kind == NAV) {
-                page(view, true, this);
+                if (glass == null && view.getId() == ThemeNavigation.BOTTOM) glass = new FeedGlass();
+                if (glass != null && glass.update(view, palette)) {
+                    background(view, 0, glass.tabs, this);
+                    if (view instanceof ViewGroup) pageChildren((ViewGroup) view, true, this, 0);
+                } else {
+                    page(view, true, this);
+                }
                 palette.tabs(view);
             } else if (enabled && kind == NAV_DIVIDER) {
                 color(view, palette.divider, this);
@@ -300,6 +314,7 @@ public final class ThemeNativeTargets {
                     }
                 }
             }
+            if (!enabled && glass != null) glass.stop();
             if (!enabled && (kind == PROFILE || kind == SIDEBAR || kind == SEARCH)) {
                 ThemePanelContrast.restore(view);
             }
