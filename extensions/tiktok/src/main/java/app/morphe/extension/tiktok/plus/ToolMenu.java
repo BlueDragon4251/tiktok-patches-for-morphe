@@ -26,6 +26,8 @@ import java.util.List;
 final class ToolMenu {
     private static WeakReference<TextView> bubble = new WeakReference<>(null);
 
+    private static WeakReference<AlertDialog> actionMenu = new WeakReference<>(null);
+
     static void configure(Activity a) {
         SharedPreferences prefs = BlueTools.preferences(a);
         List<String> keys = new ArrayList<>(), labels = new ArrayList<>();
@@ -60,7 +62,10 @@ final class ToolMenu {
         ToolDialog.style(dialog);
     }
 
-    private static void actions(Activity a) {
+    static AlertDialog actions(Activity a) {
+        // A second activation can arrive before the first dialog takes window focus.
+        AlertDialog current = actionMenu.get();
+        if (current != null && current.isShowing() && current.getOwnerActivity() == a) return current;
         List<String> labels = new ArrayList<>();
         List<Runnable> jobs = new ArrayList<>();
         if (BlueTools.enabled("search")) {
@@ -97,13 +102,18 @@ final class ToolMenu {
         jobs.add(() -> configure(a));
         labels.add("Clear local data…");
         jobs.add(() -> clear(a));
-        show(new AlertDialog.Builder(a).setTitle("BlueIT tools")
+        AlertDialog dialog = new ToolDialog(a).setTitle("BlueIT tools")
                 .setItems(labels.toArray(new String[0]), (d, i) -> {
+                    if (actionMenu.get() != d) return;
+                    actionMenu.clear();
                     d.dismiss();
                     a.getWindow().getDecorView().post(() -> {
                         if (!a.isFinishing() && !a.isDestroyed()) jobs.get(i).run();
                     });
-                }).setNegativeButton("Close", null));
+                }).setNegativeButton("Close", null).show();
+        dialog.setOwnerActivity(a);
+        actionMenu = new WeakReference<>(dialog);
+        return dialog;
     }
 
     private static void clear(Activity a) {

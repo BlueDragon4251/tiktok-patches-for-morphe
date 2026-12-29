@@ -48,6 +48,24 @@ public final class BlueToolsTest {
         }
     }
 
+    @Test public void shortcutDoesNotStackMenusBehindTheElementPicker() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        android.app.AlertDialog first = ToolMenu.actions(activity);
+        try {
+            assertSame(first, ToolMenu.actions(activity));
+            assertTrue(ToolDialog.owns(first.getWindow().getDecorView()));
+        } finally {
+            first.dismiss();
+        }
+        android.app.AlertDialog reopened = ToolMenu.actions(activity);
+        try {
+            assertNotSame(first, reopened);
+            assertTrue(reopened.isShowing());
+        } finally {
+            reopened.dismiss();
+        }
+    }
+
     static final class OldPanel {
         public Object LJII() { return "old"; }
     }
