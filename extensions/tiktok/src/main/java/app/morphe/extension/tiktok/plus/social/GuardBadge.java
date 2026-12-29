@@ -20,7 +20,7 @@ import app.morphe.extension.tiktok.plus.BlueTools;
  * A tap can ONLY reveal the original button. No synthetic clicks or message sends.
  * History and identity labels are non-interactive and never take over native gestures.
  */
-final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListener {
+final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
     static final int CONFIRM = 0, IDENTITY = 1, HISTORY = 2, REPEAT = 3;
     final View target;
     final int kind;
@@ -68,7 +68,7 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
         // An older timer must not shorten a later confirmation.
         if (SystemClock.uptimeMillis() < releaseAt) return;
         releaseAt = 0;
-        if (getParent() != null && place()) setVisibility(VISIBLE);
+        if (getParent() != null) refresh();
     }
 
     void recipientRebound(View row) {
@@ -79,7 +79,7 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
             if (view == row) {
                 releaseAt = 0;
                 // The holder may be mid-layout. Pre-draw updates its bounds.
-                setVisibility(VISIBLE);
+                setVisibility(target.isEnabled() ? VISIBLE : INVISIBLE);
                 return;
             }
             android.view.ViewParent parent = view.getParent();
@@ -93,10 +93,9 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
     }
 
     void install(FrameLayout parent) {
-        if (target.getWidth() == 0 || target.getHeight() == 0) return;
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT);
         parent.addView(this, lp);
-        if (!place()) setVisibility(INVISIBLE);
+        refresh();
     }
 
     void remove() {
@@ -106,25 +105,47 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         getViewTreeObserver().addOnPreDrawListener(this);
+        if (requiresConfirmation()) target.addOnAttachStateChangeListener(this);
     }
 
     @Override protected void onDetachedFromWindow() {
+        releaseAt = 0;
+        if (requiresConfirmation()) target.removeOnAttachStateChangeListener(this);
         getViewTreeObserver().removeOnPreDrawListener(this);
         super.onDetachedFromWindow();
     }
 
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused) releaseAt = 0;
+    }
+
+    @Override public void onViewAttachedToWindow(View view) {}
+
+    @Override public void onViewDetachedFromWindow(View view) {
+        releaseAt = 0;
+        setVisibility(INVISIBLE);
+    }
+
     @Override public boolean onPreDraw() {
-        boolean visible = place() && SystemClock.uptimeMillis() >= releaseAt;
-        int desired = visible ? VISIBLE : INVISIBLE;
-        if (getVisibility() != desired) setVisibility(desired);
+        refresh();
         return true;
+    }
+
+    private void refresh() {
+        // Keep the overlay measured while the native button is disabled. A
+        // change to enabled must be covered on its first draw, without polling.
+        boolean show = place() && target.getAlpha() > .1f
+                && (!requiresConfirmation() || target.isEnabled());
+        if (!show) releaseAt = 0;
+        int desired = show && SystemClock.uptimeMillis() >= releaseAt ? VISIBLE : INVISIBLE;
+        if (getVisibility() != desired) setVisibility(desired);
     }
 
     private boolean place() {
         if (!(getParent() instanceof FrameLayout) || !target.isAttachedToWindow()
                 || target.getRootView() != getRootView() || !target.isShown()
-                || target.getAlpha() <= .1f || !target.getGlobalVisibleRect(clip)
-                || (requiresConfirmation() && !target.isEnabled())) return false;
+                || !target.getGlobalVisibleRect(clip)) return false;
         FrameLayout host = (FrameLayout) getParent();
         host.getLocationInWindow(origin);
         clip.offset(-origin[0], -origin[1]);

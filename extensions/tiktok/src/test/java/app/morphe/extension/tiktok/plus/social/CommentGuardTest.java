@@ -57,10 +57,14 @@ public final class CommentGuardTest {
         toolbar = group(group(panel, "ykk"), "yki");
         send = add(toolbar, "fgb", new Button(activity));
         activity.setContentView(root);
+        layoutRoot();
+        SocialTools.useAccount(activity, "301");
+    }
+
+    private void layoutRoot() {
         root.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 320, 480);
-        SocialTools.useAccount(activity, "301");
     }
 
     @After public void cleanup() {
@@ -88,12 +92,66 @@ public final class CommentGuardTest {
         GuardBadge confirm = badge(screen, GuardBadge.CONFIRM);
         assertSame(send, confirm.target);
         send.setEnabled(false);
+        confirm.onPreDraw();
         screen = scan();
-        assertNull(confirm.getParent());
-        assertNull(badge(screen, GuardBadge.CONFIRM));
+        assertSame(confirm, badge(screen, GuardBadge.CONFIRM));
+        assertSame(root, confirm.getParent());
+        assertEquals(View.INVISIBLE, confirm.getVisibility());
         assertSame(panel, badge(screen, GuardBadge.IDENTITY).target);
+    }
+
+    @Test public void disabledSendIsMeasuredAndCoveredOnFirstEnabledDrawWithoutRescan() {
+        int[] clicks = {0};
+        send.setOnClickListener(v -> clicks[0]++);
+        send.setEnabled(false);
+        GuardBadge confirm = badge(scan(), GuardBadge.CONFIRM);
+        layoutRoot();
+        assertFalse(send.isEnabled());
+        assertEquals(View.INVISIBLE, confirm.getVisibility());
+        android.graphics.Rect visible = new android.graphics.Rect();
+        assertTrue(send.getGlobalVisibleRect(visible));
+        assertEquals(visible.width(), confirm.getWidth());
+        assertEquals(visible.height(), confirm.getHeight());
         send.setEnabled(true);
-        assertSame(send, badge(scan(), GuardBadge.CONFIRM).target);
+        confirm.onPreDraw();
+        assertEquals(View.VISIBLE, confirm.getVisibility());
+        assertEquals(0, clicks[0]);
+    }
+
+    @Test public void staleReleaseEndsOnDisableWindowFocusLossOrDetach() throws Exception {
+        GuardBadge confirm = badge(scan(), GuardBadge.CONFIRM);
+        Field deadline = GuardBadge.class.getDeclaredField("releaseAt");
+        deadline.setAccessible(true);
+        deadline.setLong(confirm, Long.MAX_VALUE);
+        send.setEnabled(false);
+        confirm.onPreDraw();
+        send.setEnabled(true);
+        confirm.onPreDraw();
+        assertEquals(View.VISIBLE, confirm.getVisibility());
+
+        deadline.setLong(confirm, Long.MAX_VALUE);
+        confirm.onWindowFocusChanged(false);
+        assertEquals(0L, deadline.getLong(confirm));
+
+        deadline.setLong(confirm, Long.MAX_VALUE);
+        toolbar.removeView(send);
+        assertEquals(0L, deadline.getLong(confirm));
+        assertEquals(View.INVISIBLE, confirm.getVisibility());
+    }
+
+    @Test public void focusedEditorWinsOverAnEarlierHiddenPanel() {
+        FrameLayout hidden = new FrameLayout(activity);
+        hidden.setId(ids.get("hdd"));
+        group(hidden, "k99");
+        hidden.setVisibility(View.GONE);
+        root.addView(hidden, 0);
+        layoutRoot();
+        editor.setFocusableInTouchMode(true);
+        assertTrue(editor.requestFocus());
+        assertSame(hidden, root.findViewById(ids.get("hdd")));
+        SocialTools.Session screen = scan();
+        assertSame(panel, badge(screen, GuardBadge.IDENTITY).target);
+        assertSame(send, badge(screen, GuardBadge.CONFIRM).target);
     }
 
     @Test public void incompleteComposerDoesNotCaptureOtherControls() {

@@ -149,13 +149,18 @@ public final class SocialTools {
         if (options == null) options = new SocialOptions(context, owner);
     }
 
-    private static View find(View root, String id) {
-        if (root == null) return null;
+    private static int resourceId(View root, String id) {
         Integer rid = IDS.get(id);
         if (rid == null) {
             rid = root.getResources().getIdentifier(id, "id", root.getContext().getPackageName());
             IDS.put(id, rid);
         }
+        return rid;
+    }
+
+    private static View find(View root, String id) {
+        if (root == null) return null;
+        int rid = resourceId(root, id);
         return rid == 0 ? null : root.findViewById(rid);
     }
 
@@ -252,18 +257,37 @@ public final class SocialTools {
             }
         }
 
+        private View focusedPanel(View field) {
+            if (field == null || field.getId() != resourceId(root, "gxs")
+                    || !(field.getParent() instanceof View)) return null;
+            View parent = (View) field.getParent();
+            if (parent.getId() != resourceId(root, "gxq")) return null;
+            int panelId = resourceId(root, "k99");
+            for (int depth = 0; depth < 14 && parent.getParent() instanceof View; depth++) {
+                View host = (View) parent.getParent();
+                if (parent.getId() == panelId && host.getId() == resourceId(root, "hdd")) return parent;
+                parent = host;
+            }
+            return null;
+        }
+
         private boolean expandedComment() {
             // The 48.4.2 keyboard composer is a sibling of the comments sheet.
             // Match both branches of the same panel. fgb alone is also a share
             // action, and neither the editor text nor a button label is needed.
-            View panel = find(find(root, "hdd"), "k99");
+            // A recycled or hidden panel can be the first match in the decor.
+            View editor = root.findFocus();
+            View panel = focusedPanel(editor);
+            if (panel == null) {
+                panel = find(find(root, "hdd"), "k99");
+                editor = find(find(panel, "gxq"), "gxs");
+            }
             if (!visible(panel)) return false;
-            View editor = find(find(panel, "gxq"), "gxs");
             View toolbar = find(find(panel, "ykk"), "yki");
             if (!visible(editor) || !visible(toolbar)) return false;
             identity(panel);
             View send = find(toolbar, "fgb");
-            if (options.comment && visible(send) && send.isEnabled()) {
+            if (options.comment && send != null) {
                 confirm(send, "comment:" + video, false);
             }
             return true;
