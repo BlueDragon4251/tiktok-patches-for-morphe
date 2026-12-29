@@ -133,14 +133,32 @@ public final class EditorSurface {
         return hits;
     }
 
-    // A full-size overlay can precede the content in hit order. On the A56 the
-    // player uses a named, empty FrameLayout (cud) over the search and author labels.
-    // Keep it as a fallback. Never prefer a sibling behind a painted or interactive path.
+    // The A56 feed keeps the custom gxl and ikg groups on top while their
+    // panels are GONE. A single visible child (even an excluded image or
+    // editor) disqualifies the host. Other named custom views may draw content.
+    private static boolean dormantFeedHost(View view) {
+        if (!(view instanceof ViewGroup)) return false;
+        int id = view.getId();
+        try {
+            String name = view.getResources().getResourceEntryName(id);
+            if (!"gxl".equals(name) && !"ikg".equals(name)) return false;
+        } catch (android.content.res.Resources.NotFoundException missing) {
+            if (id != 0x7f0a1847 && id != 0x7f0a2113) return false;
+        }
+        ViewGroup group = (ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++)
+            if (group.getChildAt(i).getVisibility() == View.VISIBLE) return false;
+        return true;
+    }
+
+    // Keep the empty player FrameLayout (cud) and dormant feed hosts as a
+    // fallback. Never prefer a sibling behind a painted or interactive path.
     private static boolean emptyCover(ArrayList<Hit> branch, Rect parent) {
         Hit first = branch.get(0);
-        if (appId(first.view) && first.view.getClass() != android.widget.FrameLayout.class) return false;
         if (first.bounds.width() < parent.width() * .9f
                 || first.bounds.height() < parent.height() * .9f) return false;
+        if (appId(first.view) && first.view.getClass() != android.widget.FrameLayout.class
+                && !dormantFeedHost(first.view)) return false;
         for (Hit hit : branch) {
             View v = hit.view;
             if (!(v instanceof ViewGroup) || v.isClickable() || v.isLongClickable()

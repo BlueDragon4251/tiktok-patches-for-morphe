@@ -42,7 +42,10 @@ final class EditorPicker extends FrameLayout {
     private final LinearLayout controls;
     private final TextView message;
     private final Button parent, child, edit;
+    private static final int NAV_COLOR = 0xff091824;
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint navigation = new Paint();
+    private final Rect navInsets = new Rect();
     private final int[] location = new int[2];
     private ArrayList<EditorSurface.Hit> hits = new ArrayList<>();
     private int selected;
@@ -53,12 +56,27 @@ final class EditorPicker extends FrameLayout {
         Window window = picker.getWindow();
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false);
         picker.setContentView(content);
-        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.setNavigationBarColor(NAV_COLOR);
+        if (Build.VERSION.SDK_INT >= 28) window.setNavigationBarDividerColor(NAV_COLOR);
+        if (Build.VERSION.SDK_INT >= 29) window.setNavigationBarContrastEnforced(false);
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.setLayout(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
         picker.setCanceledOnTouchOutside(false);
         ToolDialog.register(picker);
         picker.show();
+        // Keep light navigation glyphs on this dark dialog only. The underlying
+        // TikTok window retains its own appearance when the picker is dismissed.
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController bars = window.getInsetsController();
+            if (bars != null) bars.setSystemBarsAppearance(0,
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        } else if (Build.VERSION.SDK_INT >= 26) {
+            View decor = window.getDecorView();
+            decor.setSystemUiVisibility(decor.getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
         return picker;
     }
 
@@ -67,6 +85,7 @@ final class EditorPicker extends FrameLayout {
         this.host = activity;
         this.dialog = dialog;
         this.root = root;
+        navigation.setColor(NAV_COLOR);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(dp(3));
         stroke.setColor(0xff56dcff);
@@ -104,7 +123,10 @@ final class EditorPicker extends FrameLayout {
         if (Build.VERSION.SDK_INT >= 30) {
             android.graphics.Insets bars = insets.getInsets(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            android.graphics.Insets nav = insets.getInsets(WindowInsets.Type.navigationBars());
+            navInsets.set(nav.left, nav.top, nav.right, nav.bottom);
             setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            invalidate();
         } else {
             int left = insets.getSystemWindowInsetLeft(), top = insets.getSystemWindowInsetTop();
             int right = insets.getSystemWindowInsetRight(), bottom = insets.getSystemWindowInsetBottom();
@@ -189,6 +211,16 @@ final class EditorPicker extends FrameLayout {
                     b.right - location[0], b.bottom - location[1], stroke);
         }
         super.dispatchDraw(canvas);
+        drawNavigation(canvas);
+    }
+
+    // Edge-to-edge Android can ignore Window.setNavigationBarColor. Back only
+    // the navigation insets, never the status bar, cutout or entire dialog.
+    void drawNavigation(Canvas canvas) {
+        int w = getWidth(), h = getHeight();
+        if (navInsets.bottom > 0) canvas.drawRect(0, h - navInsets.bottom, w, h, navigation);
+        if (navInsets.left > 0) canvas.drawRect(0, 0, navInsets.left, h, navigation);
+        if (navInsets.right > 0) canvas.drawRect(w - navInsets.right, 0, w, h, navigation);
     }
 
     private void edit() {

@@ -334,6 +334,48 @@ public class ThemeEditorTest {
         assertSame(layer, EditorSurface.pick(activity, root, x, p[1] + 30).get(0).view);
     }
 
+    private android.widget.LinearLayout feedHost(int id) {
+        android.widget.LinearLayout layer = new android.widget.LinearLayout(activity);
+        layer.setId(id);
+        layer.setWillNotDraw(true);
+        first.addView(layer);
+        layer.layout(0, 0, first.getWidth(), first.getHeight());
+        FrameLayout panel = new FrameLayout(activity);
+        panel.setVisibility(View.GONE);
+        layer.addView(panel);
+        return layer;
+    }
+
+    @Test public void stackedDormantFeedHostsDeferToLabelsButProtectActivePanels() {
+        TextView creator = title(first);
+        creator.setId(0x7f0a5258);
+        creator.layout(10, 125, 310, 210);
+        android.widget.LinearLayout ikg = feedHost(0x7f0a2113);
+        android.widget.LinearLayout gxl = feedHost(0x7f0a1847);
+        int[] p = new int[2];
+        first.getLocationOnScreen(p);
+        int x = p[0] + 30, y = p[1] + 30;
+        assertSame(title, EditorSurface.pick(activity, root, x, y).get(0).view);
+        assertSame(creator, EditorSurface.pick(activity, root, x, p[1] + 160).get(0).view);
+        assertSame(gxl, EditorSurface.pick(activity, root, x, p[1] + 220).get(0).view);
+
+        // A fresh panel may be visible before its first layout. It must still
+        // block selection of the player underneath, even for excluded children.
+        android.widget.ImageView photo = new android.widget.ImageView(activity);
+        ikg.addView(photo);
+        assertSame(ikg, EditorSurface.pick(activity, root, x, y).get(0).view);
+        photo.setVisibility(View.GONE);
+        gxl.setClickable(true);
+        assertSame(gxl, EditorSurface.pick(activity, root, x, y).get(0).view);
+        gxl.setClickable(false);
+        gxl.setBackgroundColor(Color.BLACK);
+        assertSame(gxl, EditorSurface.pick(activity, root, x, y).get(0).view);
+        gxl.setBackground(null);
+        gxl.setWillNotDraw(true);
+        gxl.setId(0x7f0a3eee);
+        assertSame(gxl, EditorSurface.pick(activity, root, x, y).get(0).view);
+    }
+
     @Test public void untrustedImportsAreBoundedAndAtomic() throws Exception {
         register(title, "#011122", "auto");
         String good = ThemeRule.encode(rules);
