@@ -53,6 +53,11 @@ and Android versions before API 26 are excluded. Sampling requires a known accou
 focused feed. Only fingerprints, hashed identifiers and times are kept, up to 384 entries
 for 30 days. No video or screenshot is saved by this tool.
 
+While the video is playing, open **BlueIT tools → Reupload detection status** to check
+how many usable samples were captured and whether the history check finished. This is a
+snapshot taken as the menu opens. It contains no account names, video IDs or pictures.
+A missing notice alone does not establish that the video was checked.
+
 ## Comments
 
 **Comment update tracker** records a baseline on the first visible visit to a video's

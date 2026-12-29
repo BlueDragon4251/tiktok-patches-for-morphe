@@ -81,6 +81,12 @@ final class ToolMenu {
             labels.add(summary.isEmpty() ? "Share history & account guard" : summary + "\nShare history & account guard");
             jobs.add(() -> SocialTools.configure(a));
         }
+        if (BlueTools.enabled("reupload")) {
+            String result = Reuploads.status();
+            labels.add("Reupload detection status");
+            jobs.add(() -> new ToolDialog(a).setTitle("Reupload detection").setMessage(result)
+                    .setPositiveButton("Close", null).show());
+        }
         if (BlueTools.enabled("editor")) {
             labels.add("Pick a theme element");
             jobs.add(() -> ThemeEditor.start(a));

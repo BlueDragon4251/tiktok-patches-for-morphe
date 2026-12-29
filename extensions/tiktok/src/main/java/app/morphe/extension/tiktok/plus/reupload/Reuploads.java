@@ -38,6 +38,8 @@ public final class Reuploads {
         final VideoPattern pattern;
         final WeakReference<View> source;
         boolean pending, notified, advanced, autoSkip;
+        boolean compared;
+        int bestMatch;
         long lastAttempt = -1;
 
         Session(String account, String id, long duration, View source) {
@@ -54,6 +56,29 @@ public final class Reuploads {
     }
 
     public static void disable() { active = null; }
+
+    // Snapshot on the UI thread, before the tools dialog takes window focus.
+    public static String status() {
+        Session s = active;
+        if (s == null || !s.id.equals(BlueTools.currentVideo()) || !s.account.equals(BlueTools.account())) {
+            return "Waiting for playback in a focused video with a known account.";
+        }
+        return describe(s.pattern, s.source.get() != null, s.lastAttempt >= 0, s.compared, s.bestMatch);
+    }
+
+    static String describe(VideoPattern pattern, boolean renderer, boolean attempted, boolean compared, int match) {
+        if (pattern.duration < 4000 || pattern.duration > 7_200_000) return "Unsupported video length.";
+        if (!attempted) return renderer ? "Waiting for a sample." : "Waiting for a supported video surface.";
+        int count = 0;
+        for (VideoPattern.Frame frame : pattern.frames) if (frame != null) count++;
+        String prefix = count + "/" + VideoPattern.COUNT + " samples. ";
+        if (match == VideoPattern.STRONG) return prefix + "High-confidence match.";
+        if (match == VideoPattern.POSSIBLE) return prefix + "Similar video found.";
+        if (compared) return prefix + "Checked against local history. No match.";
+        if (count == 0) return prefix + "No usable video frames yet.";
+        if (!pattern.moving()) return prefix + "Waiting for three distinct frames.";
+        return prefix + "Checking local history.";
+    }
 
     public static void clear(Context c) {
         disable();
@@ -82,14 +107,14 @@ public final class Reuploads {
             }
             if (active != null && (!active.id.equals(id) || !active.account.equals(account)
                     || durationMs != active.pattern.duration)) disable();
-            if (active != null) active.autoSkip = autoSkip;
-            VideoPattern pattern = active == null ? new VideoPattern(durationMs) : active.pattern;
-            int slot = pattern.slot(positionMs);
-            if (slot < 0 || pattern.frames[slot] != null || (active != null
-                    && (active.advanced || active.pending || active.lastAttempt == positionMs))) return;
+            if (active == null) active = new Session(account, id, durationMs, null);
+            active.autoSkip = autoSkip;
+            int slot = active.pattern.slot(positionMs);
+            if (slot < 0 || active.pattern.frames[slot] != null || active.advanced
+                    || active.pending || active.lastAttempt == positionMs) return;
             View source = renderer(root);
             if (source == null) return;
-            if (active == null || source != active.source.get()) active = new Session(account, id, durationMs, source);
+            if (source != active.source.get()) active = new Session(account, id, durationMs, source);
             active.autoSkip = autoSkip;
             active.lastAttempt = positionMs;
             sample(a, root, active, source, slot, (int) positionMs);
@@ -111,6 +136,13 @@ public final class Reuploads {
 
     // The feed holds several off-screen or preloaded cells. Refuse transitions and small previews.
     static View renderer(View root) {
+        // A detail player can be stacked above another pager with identical IDs.
+        // Never fall through to a background feed when the visible detail surface is still loading.
+        View detail = detailFeed(root);
+        if (detail != null) {
+            if (profileCovers(detail)) return null;
+            return fromPager(root, detail.findViewById(FEED_48.wrapper), FEED_48);
+        }
         View source = fromPager(root, root.findViewById(FEED_48.wrapper), FEED_48);
         if (source != null) return source;
         source = fromPager(root, root.findViewById(FEED_46.wrapper), FEED_46);
@@ -124,6 +156,31 @@ public final class Reuploads {
         View container = root.findViewById(containerId);
         source = fromPager(root, container, FEED_48);
         return source == null ? fromPager(root, container, FEED_46) : source;
+    }
+
+    static View detailFeed(View root) {
+        View seek = root.findViewById(0x7f0a71f8); // xp8 in the 48.4.2 search player
+        if (seek == null || !seek.isShown() || !(seek.getParent() instanceof ViewGroup)) return null;
+        ViewGroup host = (ViewGroup) seek.getParent();
+        if (host.getId() != 0x7f0a6dd0 || host.getAlpha() < .95f) return null;
+        View feed = host.findViewById(0x7f0a69fc);
+        if (!(feed instanceof ViewGroup) || feed.getParent() != host || host.findViewById(0x7f0a0dae) == null) return null;
+        Rect bounds = new Rect();
+        return host.getGlobalVisibleRect(bounds) && bounds.width() >= root.getWidth() * .85f ? feed : null;
+    }
+
+    static boolean profileCovers(View feed) {
+        View host = (View) feed.getParent();
+        if (!(host.getParent() instanceof ViewGroup)) return false;
+        ViewGroup children = (ViewGroup) host.getParent();
+        Rect bounds = new Rect();
+        for (int i = children.indexOfChild(host) + 1; i < children.getChildCount(); i++) {
+            View page = children.getChildAt(i);
+            if (page.getId() == 0x7f0a64fe && page.isShown() && page.getAlpha() > 0
+                    && page.findViewById(0x7f0a5249) != null && page.getGlobalVisibleRect(bounds)
+                    && bounds.width() > host.getWidth() * .15f) return true;
+        }
+        return false;
     }
 
     private static View fromPager(View root, View wrapper, FeedIds ids) {
@@ -222,7 +279,11 @@ public final class Reuploads {
         Context app = a.getApplicationContext();
         IO.execute(() -> {
             int match = history(app).remember(s.account, s.id, copy, System.currentTimeMillis());
-            if (match != VideoPattern.NONE) root.post(() -> {
+            root.post(() -> {
+                if (active != s) return;
+                s.compared = true;
+                s.bestMatch = Math.max(s.bestMatch, match);
+                if (match == VideoPattern.NONE) return;
                 try {
                     if (SystemClock.uptimeMillis() - now > 1500 || !current(a, root, s)) return;
                     s.advanced = match == VideoPattern.STRONG && s.autoSkip && advance(s.source.get());

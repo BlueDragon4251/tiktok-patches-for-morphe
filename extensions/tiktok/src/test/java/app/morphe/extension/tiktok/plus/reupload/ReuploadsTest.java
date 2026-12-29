@@ -52,6 +52,49 @@ public class ReuploadsTest {
         return clip;
     }
 
+    @Test public void statusDistinguishesSamplingFromAnActualComparison() {
+        VideoPattern empty = new VideoPattern(8800);
+        assertTrue(Reuploads.describe(empty, false, false, false, 0).contains("surface"));
+        assertTrue(Reuploads.describe(empty, true, true, false, 0).contains("0/5"));
+        assertTrue(Reuploads.describe(new VideoPattern(1000), false, false, false, 0).contains("length"));
+        VideoPattern full = clip(8800, 0);
+        assertTrue(Reuploads.describe(full, true, true, false, 0).contains("Checking"));
+        assertTrue(Reuploads.describe(full, true, true, true, 0).contains("No match"));
+        assertTrue(Reuploads.describe(full, true, true, true, VideoPattern.POSSIBLE).contains("Similar"));
+        assertTrue(Reuploads.describe(full, true, true, true, VideoPattern.STRONG).contains("High-confidence"));
+        Reuploads.disable();
+        assertTrue(Reuploads.status().contains("Waiting for playback"));
+    }
+
+    private static FrameLayout add(FrameLayout parent, int id) {
+        FrameLayout child = new FrameLayout(parent.getContext());
+        child.setId(id);
+        parent.addView(child);
+        return child;
+    }
+
+    @Test public void foregroundDetailTakesPriorityAndAnOpenProfileBlocksCapture() {
+        Activity a = Robolectric.buildActivity(Activity.class).setup().get();
+        FrameLayout root = new FrameLayout(a);
+        a.setContentView(root);
+        add(root, 0x7f0a9a2c);
+        FrameLayout player = add(root, 0x7f0a6dd0);
+        FrameLayout feed = add(player, 0x7f0a69fc);
+        add(player, 0x7f0a0dae);
+        add(player, 0x7f0a71f8);
+        FrameLayout profile = add(root, 0x7f0a64fe);
+        add(profile, 0x7f0a5249);
+        int exact = View.MeasureSpec.EXACTLY;
+        root.measure(View.MeasureSpec.makeMeasureSpec(300, exact), View.MeasureSpec.makeMeasureSpec(500, exact));
+        root.layout(0, 0, 300, 500);
+        assertSame(feed, Reuploads.detailFeed(root));
+        assertTrue(Reuploads.profileCovers(feed));
+        profile.setVisibility(View.GONE);
+        assertFalse(Reuploads.profileCovers(feed));
+        player.setVisibility(View.INVISIBLE);
+        assertNull(Reuploads.detailFeed(root));
+    }
+
     @Test public void rejectsFlatTransparentAndStaticContent() {
         int[] plain = new int[144];
         Arrays.fill(plain, 0xff808080);
