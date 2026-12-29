@@ -402,6 +402,11 @@ final class ThemeSurfaceStyler {
 
     private static void styleLeaf(View view, int accent, int primary, int secondary, int divider) {
         try {
+            // These buttons choose their foreground from the pill, not the card.
+            // A small "Follow" label must not inherit the card's muted caption.
+            if (view.getId() == 0x7f0a6a49 && "RelationButton".equals(view.getClass().getSimpleName())) return;
+            if (view.getId() == 0x7f0a1dd4 && view.getParent() instanceof View
+                    && ((View) view.getParent()).getId() == 0x7f0a1dd6) return;
             String resource = resourceEntryName(view);
 
             if (view instanceof TextView) {

@@ -294,6 +294,14 @@ public class ThemeRuntimeRegressionTest {
         ThemePanelContrast.visible(decor);
         assertEquals(ThemeEngine.secondaryTextColor(activity), selected.getCurrentTextColor());
         assertEquals(ThemeEngine.textColor(activity), unselected.getCurrentTextColor());
+        unselected.setSelected(false);
+        unselected.setTextColor(Color.BLACK);
+        ThemePanelContrast.visible(decor);
+        assertEquals(ThemeEngine.textColor(activity), unselected.getCurrentTextColor());
+        selected.setActivated(true);
+        ThemePanelContrast.visible(decor);
+        assertEquals(ThemeEngine.secondaryTextColor(activity), unselected.getCurrentTextColor());
+        assertEquals(ThemeEngine.textColor(activity), selected.getCurrentTextColor());
         nested.removeView(item);
         list.removeView(top);
         list.addView(item);
@@ -325,6 +333,10 @@ public class ThemeRuntimeRegressionTest {
         android.widget.ImageView icon = contrastImage(block(block(content, 0x7f0a1dce),
                 0x7f0a1dd3), 0x7f0a1dd0);
         ProfileContrast.observe(decor, false);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(Color.BLACK, action.getCurrentTextColor());
+        // A late relation refresh may reset just the label, with no global layout.
+        action.setTextColor(Color.WHITE);
         decor.getViewTreeObserver().dispatchOnPreDraw();
         assertEquals(Color.BLACK, action.getCurrentTextColor());
         assertSame(fill, pill.getBackground());
@@ -384,6 +396,52 @@ public class ThemeRuntimeRegressionTest {
         decor.getViewTreeObserver().dispatchOnPreDraw();
         assertEquals(Color.BLACK, title.getCurrentTextColor());
         assertNull(grid.getColorFilter());
+    }
+
+    private static final class RelationButton extends android.widget.Button {
+        RelationButton(Context context) { super(context); }
+    }
+
+    @Test
+    public void activityHeaderRequiresBothTabsAndRespectsNativeFollowInk() throws Exception {
+        FrameLayout hostPage = block(profile, 0x7f0a625f);
+        FrameLayout page = block(hostPage, View.NO_ID);
+        page.setBackgroundColor(Color.WHITE);
+        FrameLayout scroll = block(page, 0x7f0a4e0d);
+        FrameLayout tabs = block(scroll, 0x7f0a4e0c);
+        FrameLayout activityTab = block(tabs, 0x7f0a7ffd);
+        android.widget.TextView first = contrastLabel(activityTab, 0x7f0a7fff);
+        android.widget.ImageView icon = contrastImage(activityTab, 0x7f0a7ffb);
+        View marker = block(activityTab, 0x7f0a7ffe);
+        marker.setBackgroundColor(Color.BLACK);
+        android.widget.ImageView back = contrastImage(block(page, 0x7f0a4e09), 0x7f0a4e08);
+        FrameLayout pager = block(page, 0x7f0a4e0e);
+        ThemePanelContrast.settingsInsets(decor);
+        assertFalse(ThemePanelContrast.ownsPlane(page));
+        android.widget.TextView second = contrastLabel(block(tabs, 0x7f0a8014), 0x7f0a8016);
+        RelationButton action = new RelationButton(activity);
+        action.setId(0x7f0a6a49);
+        action.setTextColor(Color.BLACK);
+        action.setBackgroundColor(0xff6edbff);
+        pager.addView(action);
+        Method style = ThemeSurfaceStyler.class.getDeclaredMethod("styleLeaf",
+                View.class, int.class, int.class, int.class, int.class);
+        style.setAccessible(true);
+        style.invoke(null, action, Color.CYAN, Color.WHITE, Color.GRAY, Color.GRAY);
+        ThemePanelContrast.settingsInsets(decor);
+        assertTrue(ThemePanelContrast.ownsPlane(page));
+        assertTrue(ThemePanelContrast.ownsPlane(scroll));
+        assertFalse(ThemePanelContrast.ownsPlane(pager));
+        assertEquals(ThemeEngine.textColor(activity), first.getCurrentTextColor());
+        assertEquals(ThemeEngine.textColor(activity), second.getCurrentTextColor());
+        assertEquals(ThemeEngine.textColor(activity), marker.getBackgroundTintList().getDefaultColor());
+        assertNotNull(back.getColorFilter());
+        assertNotNull(icon.getColorFilter());
+        assertEquals(Color.BLACK, action.getCurrentTextColor());
+        ThemePanelContrast.restore(decor);
+        assertNull(back.getColorFilter());
+        assertNull(marker.getBackgroundTintList());
+        assertEquals(Color.WHITE, ((ColorDrawable) page.getBackground()).getColor());
     }
 
     @Test

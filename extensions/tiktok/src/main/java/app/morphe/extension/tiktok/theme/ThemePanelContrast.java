@@ -51,6 +51,7 @@ final class ThemePanelContrast {
         View host = root.findViewById(0x7f0a625f);
         if (host == null) return;
         ThemePanelContrast panel = new ThemePanelContrast(root.getContext());
+        if (panel.activityTabs(host)) return;
         panel.profileViews(host);
         panel.activitySettings(host);
         if (host.findViewById(0x7f0a1a66) == null) return;
@@ -63,6 +64,47 @@ final class ThemePanelContrast {
             content = (View) content.getParent();
         }
     }
+    // Activity and New followers use a separate horizontal tab strip above
+    // a pager. The status inset belongs to the unnamed page, not the list.
+    private boolean activityTabs(View host) {
+        View scroll = host.findViewById(0x7f0a4e0d); // qzp
+        if (!(scroll instanceof ViewGroup) || !(scroll.getParent() instanceof ViewGroup)
+                || !scroll.isShown()) return false;
+        ViewGroup page = (ViewGroup) scroll.getParent();
+        View tabs = scroll.findViewById(0x7f0a4e0c);
+        View pager = page.findViewById(0x7f0a4e0e);
+        View back = page.findViewById(0x7f0a4e09);
+        if (tabs == null || pager == null || pager.getParent() != page
+                || back == null || back.getParent() != page) return false;
+        View activity = tabs.findViewById(0x7f0a7ffd);
+        View followers = tabs.findViewById(0x7f0a8014);
+        if (activity == null || followers == null
+                || !(activity.findViewById(0x7f0a7fff) instanceof TextView)
+                || !(followers.findViewById(0x7f0a8016) instanceof TextView)) return false;
+        plane(host);
+        plane(page);
+        plane(scroll);
+        plane(tabs);
+        plane(back);
+        tintBacking(activity);
+        tintBacking(followers);
+        caption(activity, 0x7f0a7fff, text);
+        caption(followers, 0x7f0a8016, text);
+        symbol(activity, 0x7f0a7ffb, text);
+        symbol(back, 0x7f0a4e08, text);
+        View marker = activity.findViewById(0x7f0a7ffe);
+        if (marker != null) tintBacking(marker, text);
+        View second = named(followers, "tab_followers_indicator");
+        if (second != null) tintBacking(second, text);
+        View all = pager.findViewById(0x7f0a6d46);
+        if (all != null && all.findViewById(0x7f0a923b) instanceof TextView) {
+            caption(all, 0x7f0a923b, secondary);
+            symbol(all, 0x7f0a3818, secondary);
+        }
+        systemBars(host.getRootView());
+        return true;
+    }
+
     // The title and list live in separate branches of the same host. The empty
     // state replaces the entire list, including its adapter and row backgrounds.
     private void profileViews(View host) {
@@ -568,7 +610,17 @@ final class ThemePanelContrast {
         View tabs = results.findViewById(0x7f0a5358);
         View pages = results.findViewById(0x7f0a9b13);
         if (!(tabs instanceof ViewGroup) || !(pages instanceof ViewGroup)) return;
-        searchTabs((ViewGroup) tabs, 0, false);
+        // The first result page can already be visible while no tab reports
+        // selection. Only use the Top fallback with its own visible user block.
+        View first = null;
+        if (onscreen(pages.findViewById(0x7f0a70eb)) && pages.getScrollX() == 0
+                && tabs.getScrollX() == 0 && !hasSelection(tabs, 0)) {
+            first = tabs;
+            for (int i = 0; i < 4 && first instanceof ViewGroup; i++) {
+                first = ((ViewGroup) first).getChildAt(0);
+            }
+        }
+        searchTabs((ViewGroup) tabs, 0, false, first);
         ViewGroup pager = (ViewGroup) pages;
         for (int i = 0; i < pager.getChildCount(); i++) {
             View page = pager.getChildAt(i);
@@ -598,22 +650,32 @@ final class ThemePanelContrast {
         }
     }
 
-    private void searchTabs(ViewGroup tabs, int depth, boolean active) {
+    private static boolean hasSelection(View node, int depth) {
+        if (node.isActivated() || node.isSelected()) return true;
+        if (!(node instanceof ViewGroup) || depth >= 4) return false;
+        ViewGroup group = (ViewGroup) node;
+        for (int i = 0; i < group.getChildCount(); i++)
+            if (hasSelection(group.getChildAt(i), depth + 1)) return true;
+        return false;
+    }
+
+    private void searchTabs(ViewGroup tabs, int depth, boolean active, View first) {
         if (depth > 3) return;
         for (int i = 0; i < tabs.getChildCount(); i++) {
             View child = tabs.getChildAt(i);
-            boolean selected = active || child.isSelected() || child.isActivated();
+            boolean selected = child == first || active || child.isSelected() || child.isActivated();
             if (child instanceof TextView && child.getId() == View.NO_ID) {
                 ink((TextView) child, selected ? text : secondary);
-                tabMarker(child, selected);
+                tabMarker(tabs.getChildCount() == 1 && "03IB".equals(tabs.getClass().getSimpleName())
+                        ? tabs : child, selected);
             } else if (child instanceof ViewGroup) {
-                searchTabs((ViewGroup) child, depth + 1, selected);
+                searchTabs((ViewGroup) child, depth + 1, selected, first);
             }
         }
     }
 
     // rzb draws its own black underline. Anchor the replacement to the actual
-    // label so it follows horizontal scrolling, selection changes and RTL.
+    // slot so it follows horizontal scrolling, selection changes and RTL.
     private void tabMarker(View label, boolean selected) {
         Saved state = CHANGES.get(label);
         if (!selected || !label.isShown() || label.getWidth() == 0 || label.getHeight() == 0) {

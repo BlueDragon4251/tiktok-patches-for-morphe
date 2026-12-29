@@ -28,6 +28,9 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         ViewTreeObserver.OnGlobalLayoutListener, View.OnAttachStateChangeListener {
     private static final Map<View, WeakReference<ProfileContrast>> WINDOWS = new WeakHashMap<>();
     private final Map<View, Saved> saved = new WeakHashMap<>();
+    private final java.util.ArrayList<TextView> actions = new java.util.ArrayList<>(2);
+    private final Runnable afterBind = this::checkSettledActions;
+    private boolean settling;
     private final Rect visible = new Rect();
     private final View window;
     private final boolean editing;
@@ -86,6 +89,13 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
 
     @Override public void onGlobalLayout() { dirty = true; }
 
+    private void checkSettledActions() {
+        settling = false;
+        if (actions.isEmpty() || !window.isAttachedToWindow() || !window.isShown()) return;
+        nextCheck = 0;
+        window.postInvalidateOnAnimation();
+    }
+
     @Override public boolean onPreDraw() {
         try {
             if (window.isShown()) refresh();
@@ -95,7 +105,20 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
 
     private void refresh() {
         long now = SystemClock.uptimeMillis();
-        if (!dirty && now < nextCheck) return;
+        if (!dirty && now < nextCheck) {
+            // TUX can reset text colors after loading suggestions without
+            // requesting another layout. Only inspect the bound action labels.
+            for (int i = 0; i < actions.size(); i++) {
+                TextView action = actions.get(i);
+                Saved value = saved.get(action);
+                if (value != null && action.getTextColors() != value.appliedText) {
+                    dirty = true;
+                    break;
+                }
+            }
+            if (!dirty) return;
+        }
+        boolean layoutChanged = dirty || scope == null;
         dirty = false;
         Context context = window.getContext();
         String selected = ThemeStateStore.currentPreset(context);
@@ -138,12 +161,21 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
             // The profile reached by swiping from a video has its own TUX header.
             // Reuse the native header owner for both planes, icons and default restoration.
             ThemeNativeTargets.header(direct(scope, 0x7f0a5249));
+            actions.clear();
             profile(content, 0);
+            // Recheck the final fill once after a layout. A static page may
+            // otherwise never draw another frame after the color animation.
+            if (layoutChanged && !actions.isEmpty() && !settling) {
+                settling = window.postDelayed(afterBind, 320);
+            }
         }
         else profile(scope, 0);
     }
 
     private void restore() {
+        window.removeCallbacks(afterBind);
+        settling = false;
+        actions.clear();
         for (Map.Entry<View, Saved> entry : saved.entrySet()) {
             View view = entry.getKey();
             if (view == null) continue;
@@ -300,6 +332,7 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         if (!(slot instanceof ViewGroup)) return;
         View title = direct((ViewGroup) slot, 0x7f0a1dd4); // hz0
         if (!(title instanceof TextView) || title instanceof EditText) return;
+        actions.add((TextView) title);
         View wrapper = group.getParent() instanceof View ? (View) group.getParent() : null;
         View button = wrapper != null && wrapper.getParent() instanceof View
                 ? (View) wrapper.getParent() : null;
