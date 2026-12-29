@@ -29,7 +29,7 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
     private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final Rect clip = new Rect();
-    private final Rect part = new Rect(), gap = new Rect();
+    private final Rect part = new Rect(), gap = new Rect(), trailing = new Rect();
     private final int[] origin = new int[2];
     private final float dp;
     private final int background;
@@ -176,8 +176,32 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
         return !gap.isEmpty();
     }
 
-    // Only use the leading margin of a recognized, centered comment tab.
-    // Unknown headers keep the ordinary identity anchor.
+    // The sort button is a sibling of the title; the close button is on a
+    // separate overlay above the whole sheet. Check both before using either
+    // side. Empty overlay hosts themselves do not paint a button.
+    private void reserveHeaderSpace(View view, int pad, int depth) {
+        if (view.getVisibility() != VISIBLE || !view.getGlobalVisibleRect(part)
+                || (!Rect.intersects(gap, part) && !Rect.intersects(trailing, part))) return;
+        if (view instanceof ViewGroup && depth < 3 && (SocialTools.hasId(view, "gwm")
+                || SocialTools.hasId(view, "n8l") || SocialTools.hasId(view, "gzb"))) {
+            ViewGroup group = (ViewGroup) view;
+            if (group.getChildCount() <= 20) {
+                for (int i = 0; i < group.getChildCount(); i++)
+                    reserveHeaderSpace(group.getChildAt(i), pad, depth + 1);
+                return;
+            }
+        }
+        // Keep the larger contiguous span when a control sits inside a margin.
+        subtract(gap, part, pad);
+        subtract(trailing, part, pad);
+    }
+
+    private static void subtract(Rect free, Rect used, int pad) {
+        if (!Rect.intersects(free, used)) return;
+        if (used.left - free.left >= free.right - used.right) free.right = used.left - pad;
+        else free.left = used.right + pad;
+    }
+
     private boolean headerGap() {
         if (!commentBar.isShown() || commentBar.getRootView() != getRootView()
                 || !commentBar.getGlobalVisibleRect(gap) || gap.bottom >= clip.top
@@ -189,18 +213,21 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
             branch = title;
         }
         if (Math.abs(gap.centerX() - clip.centerX()) > clip.width() / 8) return false;
-        gap.right = gap.left - Math.round(6 * dp);
-        gap.left = clip.left + Math.round(6 * dp);
-        if (gap.isEmpty()) return false;
-        for (int i = 0; i < 6 && branch.getParent() instanceof ViewGroup; i++) {
+        int pad = Math.round(5 * dp);
+        trailing.set(gap.right + pad, gap.top, clip.right - pad, gap.bottom);
+        gap.right = gap.left - pad;
+        gap.left = clip.left + pad;
+        for (int i = 0; i < 10 && branch.getParent() instanceof ViewGroup; i++) {
             ViewGroup group = (ViewGroup) branch.getParent();
-            if (group.isClickable() || group.isLongClickable() || group.getChildCount() > 20) return false;
+            if (group.getChildCount() > 20) return false;
             for (int j = 0; j < group.getChildCount(); j++) {
                 View sibling = group.getChildAt(j);
-                if (sibling != branch && sibling.getVisibility() == VISIBLE
-                        && sibling.getGlobalVisibleRect(part) && Rect.intersects(gap, part)) return false;
+                if (sibling != branch) reserveHeaderSpace(sibling, pad, 0);
             }
-            if (group.getGlobalVisibleRect(part) && part.contains(gap)) return true;
+            if (SocialTools.hasId(group, "ku8")) {
+                if (trailing.width() > gap.width()) gap.set(trailing);
+                return !gap.isEmpty() && group.getGlobalVisibleRect(part) && part.contains(gap);
+            }
             branch = group;
         }
         return false;
@@ -210,9 +237,10 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
         if (!(getParent() instanceof FrameLayout) || !target.isAttachedToWindow()
                 || target.getRootView() != getRootView() || !target.isShown()
                 || !target.getGlobalVisibleRect(clip)) return false;
-        boolean header = commentBar != null && SocialTools.find(commentBar, "tab_layout") == commentBar;
+        boolean header = commentBar != null && (SocialTools.hasId(commentBar, "tab_layout")
+                || SocialTools.hasId(commentBar, "yl4"));
         boolean inGap = commentBar != null && (header ? headerGap() : toolbarGap());
-        if (commentBar != null && !header && !inGap) return false;
+        if (commentBar != null && !inGap) return false;
         FrameLayout host = (FrameLayout) getParent();
         host.getLocationInWindow(origin);
         clip.offset(-origin[0], -origin[1]);
@@ -227,7 +255,7 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
                 width = Math.min(width, gap.width());
                 x = gap.left - origin[0] + (gap.width() - width) / 2;
                 y = gap.top - origin[1] + (gap.height() - height) / 2;
-            } else if (commentBar != null && !header) {
+            } else if (commentBar != null) {
                 return false;
             } else {
                 x = Math.max(0, Math.min(clip.centerX() - width / 2, host.getWidth() - width));

@@ -83,6 +83,26 @@ public final class BlueToolsTest {
         assertEquals("", BlueTools.handle());
     }
 
+    @Test public void toolsKeepIndependentSwitchesAndStoredPreferencesAcrossUpdates() {
+        assertArrayEquals(new String[]{"share", "search", "guard", "series", "comments", "editor"}, BlueTools.KEYS);
+        assertEquals(BlueTools.KEYS.length, BlueTools.LABELS.length);
+        Context c = RuntimeEnvironment.getApplication();
+        BlueTools.preferences(c).edit().putBoolean("comments", true).putBoolean("editor", true).apply();
+        BlueTools.installEditor();
+        BlueTools.boot(c);
+        assertTrue(BlueTools.enabled("editor"));
+        assertFalse(BlueTools.selected("comments"));
+        assertFalse(BlueTools.enabled("comments"));
+        BlueTools.installComments();
+        BlueTools.refresh();
+        assertTrue(BlueTools.enabled("comments"));
+        assertTrue(BlueTools.enabled("editor"));
+        BlueTools.preferences(c).edit().putBoolean("editor", false).apply();
+        BlueTools.refresh();
+        assertTrue(BlueTools.enabled("comments"));
+        assertFalse(BlueTools.enabled("editor"));
+    }
+
     @Test public void runtimePreferenceCannotActivateAnUnselectedPatch() {
         Context c = RuntimeEnvironment.getApplication();
         BlueTools.installSearch();

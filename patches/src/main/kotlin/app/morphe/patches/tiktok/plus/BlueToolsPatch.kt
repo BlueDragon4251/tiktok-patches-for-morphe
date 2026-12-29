@@ -176,18 +176,6 @@ val automaticPartFinderPatch = bytecodePatch(
     }
 }
 
-val reuploadDetectionPatch = bytecodePatch(
-    name = "Reupload detection",
-    description = "Compares local video fingerprints across post IDs and optionally skips strong matches.",
-    default = false,
-) {
-    dependsOn(playerToolsPatch)
-    compatibleWith(*AppCompatibilities.tiktok4643())
-    execute {
-        toolsLoad.method.addInstruction(0, "invoke-static {}, $TOOLS->installReupload()V")
-    }
-}
-
 val commentUpdateTrackerPatch = bytecodePatch(
     name = "Comment update tracker",
     description = "Marks new visible comments and replies since the last visit and saves discussion bookmarks.",

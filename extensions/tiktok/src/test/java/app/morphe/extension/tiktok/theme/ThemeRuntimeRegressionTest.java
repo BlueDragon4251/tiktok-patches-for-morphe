@@ -356,6 +356,54 @@ public class ThemeRuntimeRegressionTest {
         assertEquals(64, ThemePanelContrast.detailBarHeight(2340, 2276, 135, false));
     }
 
+    @Test
+    public void searchCommentsUseTheNestedOverlayAndRestoreTabsListAndNavigationSpace() {
+        FrameLayout outer = block(profile, 0x7f0a6ea3); // x36
+        FrameLayout detail = block(outer, 0x7f0a6ea3); // search player adds a second x36
+        FrameLayout player = block(detail, 0x7f0a2094); // ih1
+        FrameLayout footer = block(player, 0x7f0a0dae);
+        FrameLayout overlay = block(detail, 0x7f0a187f); // gz4
+        FrameLayout body = block(block(block(overlay, 0x7f0a1ab4), 0x7f0a6dd0), 0x7f0a52cf);
+        FrameLayout sheet = block(body, 0x7f0a2d2e);
+        FrameLayout column = block(sheet, 0x7f0a4a85);
+        column.setBackgroundColor(Color.WHITE); // extends below h0g into the navigation inset
+        FrameLayout tabs = block(block(block(column, 0x7f0a18af), 0x7f0a18ae), 0x7f0a802b);
+        android.widget.TextView first = contrastLabel(tabs, android.R.id.text1);
+        android.widget.TextView second = contrastLabel(tabs, android.R.id.text1);
+        FrameLayout content = block(column, 0x7f0a18b1);
+        content.layout(0, 40, 350, 260);
+        FrameLayout inner = block(block(content, 0x7f0a2d2e), 0x7f0a4a85);
+        FrameLayout list = block(block(inner, 0x7f0a2d2f), 0x7f0a69be);
+        android.widget.TextView comment = contrastLabel(block(list, 0x7f0a1abb), 0x7f0a1b1d);
+        android.widget.ImageView close = contrastImage(block(sheet, 0x7f0a1823), 0x7f0a09f7);
+        Drawable originalClose = close.getDrawable();
+        // Another complete sheet under the retained pager is not a live overlay.
+        FrameLayout retained = block(block(player, 0x7f0a2d2e), 0x7f0a4a85);
+        block(retained, 0x7f0a18b1);
+        block(outer, 0x7f0a187f); // empty sibling must not hide the nested overlay
+        CommentSurface.watch(decor);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        int surface = ThemeEngine.surfaceColor(activity) | Color.BLACK;
+        assertEquals(surface, ((ColorDrawable) column.getBackground()).getColor());
+        assertEquals(surface, ((ColorDrawable) list.getBackground()).getColor());
+        assertEquals(surface, ((ColorDrawable) tabs.getBackground()).getColor());
+        assertEquals(ThemeEngine.textColor(activity), first.getCurrentTextColor());
+        assertEquals(ThemeEngine.textColor(activity), second.getCurrentTextColor());
+        assertEquals(ThemeEngine.textColor(activity), comment.getCurrentTextColor());
+        assertNotSame(originalClose, close.getDrawable());
+        assertNull(footer.getBackground());
+        assertNull(retained.getBackground());
+        assertNull(outer.getBackground());
+        overlay.setVisibility(View.GONE);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(Color.WHITE, ((ColorDrawable) column.getBackground()).getColor());
+        assertNull(tabs.getBackground());
+        assertNull(list.getBackground());
+        assertEquals(Color.BLACK, comment.getCurrentTextColor());
+        assertSame(originalClose, close.getDrawable());
+        assertNull(retained.getBackground());
+    }
+
     private FrameLayout visibleCommentList() {
         FrameLayout column = block(block(profile, 0x7f0a2d2e), 0x7f0a4a85);
         block(column, 0x7f0a18b1);

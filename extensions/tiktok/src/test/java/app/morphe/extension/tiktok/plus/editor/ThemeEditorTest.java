@@ -365,6 +365,63 @@ public class ThemeEditorTest {
         assertSame(layer, EditorSurface.pick(activity, root, x, p[1] + 30).get(0).view);
     }
 
+    @Test public void searchCellMaskYieldsOnlyToItsVisibleCreatorAndDate() {
+        first.setId(0x7f0a9a4f); // view_rootview
+        FrameLayout widgets = container(first, 0x7f0a9cf2);
+        widgets.layout(0, 0, 350, 240);
+        FrameLayout row = container(widgets, 0x7f0a6dd0);
+        row.layout(10, 200, 240, 230);
+        TextView creator = title(row);
+        creator.setId(0x7f0a8605);
+        creator.layout(0, 0, 90, 30);
+        TextView date = title(row);
+        date.setId(0x7f0a9133);
+        date.layout(95, 0, 220, 30);
+        // The real layout also has a custom full-size sibling before the row.
+        android.widget.LinearLayout spacer = new android.widget.LinearLayout(activity);
+        spacer.setId(0x7f0a2fe6);
+        widgets.addView(spacer);
+        spacer.layout(0, 0, 350, 240);
+        FrameLayout layer = new FrameLayout(activity);
+        layer.setId(0x7f0a5ab1);
+        first.addView(layer);
+        layer.setWillNotDraw(true);
+        layer.layout(0, 0, 350, 240);
+        android.widget.RelativeLayout wrap = new android.widget.RelativeLayout(activity);
+        layer.addView(wrap);
+        wrap.setWillNotDraw(true);
+        wrap.layout(0, 0, 350, 240);
+        android.widget.LinearLayout mask = new android.widget.LinearLayout(activity);
+        mask.setId(0x7f0a6d34);
+        wrap.addView(mask);
+        mask.setWillNotDraw(true);
+        mask.layout(0, 0, 350, 240);
+
+        int[] p = new int[2];
+        first.getLocationOnScreen(p);
+        int x = p[0] + 30, y = p[1] + 215;
+        ArrayList<EditorSurface.Hit> hits = EditorSurface.pick(activity, root, x, y);
+        assertSame(creator, hits.get(0).view);
+        assertSame(row, hits.get(1).view);
+        assertSame(widgets, hits.get(2).view);
+        assertSame(first, hits.get(3).view);
+        assertSame(date, EditorSurface.pick(activity, root, p[0] + 150, y).get(0).view);
+        assertSame(mask, EditorSurface.pick(activity, root, x, p[1] + 40).get(0).view);
+
+        row.setVisibility(View.INVISIBLE);
+        assertSame(mask, EditorSurface.pick(activity, root, x, y).get(0).view);
+        row.setVisibility(View.VISIBLE);
+        mask.setClickable(true);
+        assertSame(mask, EditorSurface.pick(activity, root, x, y).get(0).view);
+        mask.setClickable(false);
+        android.widget.ImageView panel = new android.widget.ImageView(activity);
+        mask.addView(panel);
+        assertSame(mask, EditorSurface.pick(activity, root, x, y).get(0).view);
+        panel.setVisibility(View.GONE);
+        layer.setBackgroundColor(Color.BLACK);
+        assertSame(mask, EditorSurface.pick(activity, root, x, y).get(0).view);
+    }
+
     private android.widget.LinearLayout feedHost(int id) {
         android.widget.LinearLayout layer = new android.widget.LinearLayout(activity);
         layer.setId(id);

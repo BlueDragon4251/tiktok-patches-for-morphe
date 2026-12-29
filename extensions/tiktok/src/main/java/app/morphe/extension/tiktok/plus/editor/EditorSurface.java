@@ -129,7 +129,7 @@ public final class EditorSurface {
         int[] origin = new int[2];
         root.getLocationOnScreen(origin);
         ArrayList<Hit> hits = new ArrayList<>();
-        visitPoint(scope(activity, root), root, root, screenX, screenY, origin, hits, 0, new int[1]);
+        visitPoint(scope(activity, root), root, root, screenX, screenY, origin, hits, 0, new int[1], false);
         return hits;
     }
 
@@ -178,6 +178,10 @@ public final class EditorSurface {
                 || first.bounds.height() < parent.height() * .9f) return false;
         if (appId(first.view) && first.view.getClass() != android.widget.FrameLayout.class
                 && !dormantFeedHost(first.view) && !outsidePlayerRow(first.view, x, y, origin)) return false;
+        return transparentPath(branch);
+    }
+
+    private static boolean transparentPath(ArrayList<Hit> branch) {
         for (Hit hit : branch) {
             View v = hit.view;
             if (!(v instanceof ViewGroup) || v.isClickable() || v.isLongClickable()
@@ -190,9 +194,28 @@ public final class EditorSurface {
         return true;
     }
 
+    // 48.4.2 puts an empty, custom wt9 above widget_container inside the same
+    // video cell. A normal second hit test would stop at other full-size hosts
+    // (lc1, f4u, nlb) before reaching the visible creator row.
+    private static boolean dormantPlayerMask(ArrayList<Hit> branch, Rect cell) {
+        if (branch.size() != 3 || branch.get(0).view.getId() != 0x7f0a6d34
+                || branch.get(2).view.getId() != 0x7f0a5ab1
+                || !branch.get(0).bounds.equals(cell) || !transparentPath(branch)) return false;
+        ViewGroup mask = (ViewGroup) branch.get(0).view;
+        for (int i = 0; i < mask.getChildCount(); i++)
+            if (mask.getChildAt(i).getVisibility() == View.VISIBLE) return false;
+        return true;
+    }
+
+    private static boolean creatorLabel(View v) {
+        // Only title and tv_post_time beneath the measured wxg row.
+        return (v.getId() == 0x7f0a8605 || v.getId() == 0x7f0a9133)
+                && v.getParent() instanceof ViewGroup && ((ViewGroup) v.getParent()).getId() == 0x7f0a6dd0;
+    }
+
     // Only the chosen branch contributes ancestors to the Inner/Outer controls.
     private static boolean visitPoint(String scope, View root, View node, int x, int y, int[] origin,
-                                      ArrayList<Hit> hits, int depth, int[] budget) {
+                                      ArrayList<Hit> hits, int depth, int[] budget, boolean creatorOnly) {
         if (depth > MAX_DEPTH || ++budget[0] > MAX_VISITS || skip(node)) return false;
         Rect bounds = new Rect();
         if (!node.getGlobalVisibleRect(bounds)) return false;
@@ -202,13 +225,27 @@ public final class EditorSurface {
             ViewGroup group = (ViewGroup) node;
             ArrayList<Hit> fallback = null;
             for (int i = group.getChildCount() - 1; i >= 0 && budget[0] < MAX_VISITS; i--) {
-                if (!visitPoint(scope, root, group.getChildAt(i), x, y, origin, hits, depth + 1, budget)) continue;
-                if ((i == 0 && fallback == null) || !emptyCover(hits, bounds, x, y, origin)) break;
+                if (!visitPoint(scope, root, group.getChildAt(i), x, y, origin, hits,
+                        depth + 1, budget, creatorOnly)) continue;
+                if (creatorOnly || (i == 0 && fallback == null) || !emptyCover(hits, bounds, x, y, origin)) break;
                 if (fallback == null) fallback = new ArrayList<>(hits);
                 hits.clear();
             }
             if (hits.isEmpty() && fallback != null) hits.addAll(fallback);
+            if (!creatorOnly && node.getId() == 0x7f0a9a4f && dormantPlayerMask(hits, bounds)) {
+                ArrayList<Hit> label = new ArrayList<>();
+                for (int i = group.getChildCount() - 1; i >= 0 && budget[0] < MAX_VISITS; i--) {
+                    View child = group.getChildAt(i);
+                    if (child.getId() == 0x7f0a9cf2 && visitPoint(scope, root, child, x, y, origin,
+                            label, depth + 1, budget, true)) {
+                        hits.clear();
+                        hits.addAll(label);
+                        break;
+                    }
+                }
+            }
         }
+        if (creatorOnly && hits.isEmpty() && !creatorLabel(node)) return false;
         String id = key(scope, root, node);
         if (ThemeRule.validKey(id)) hits.add(new Hit(node, id, bounds));
         return !hits.isEmpty();

@@ -224,7 +224,7 @@ public final class BlueITProbe {
         Method refresh = tools.getDeclaredMethod("refresh");
         selected.setAccessible(true);
         refresh.setAccessible(true);
-        String[] keys = {"share", "search", "guard", "series", "reupload", "comments", "editor"};
+        String[] keys = {"share", "search", "guard", "series", "comments", "editor"};
         for (String key : keys) {
             require(Boolean.TRUE.equals(selected.invoke(null, key)));
             require(Boolean.FALSE.equals(enabled.invoke(null, key)));

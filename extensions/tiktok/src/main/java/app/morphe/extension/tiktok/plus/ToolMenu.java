@@ -15,7 +15,6 @@ import android.widget.TextView;
 
 import app.morphe.extension.tiktok.plus.comments.CommentTracker;
 import app.morphe.extension.tiktok.plus.editor.ThemeEditor;
-import app.morphe.extension.tiktok.plus.reupload.Reuploads;
 import app.morphe.extension.tiktok.plus.social.SocialTools;
 import app.morphe.extension.tiktok.plus.video.VideoTools;
 
@@ -36,10 +35,6 @@ final class ToolMenu {
             if (!BlueTools.selected(key)) continue;
             keys.add(key);
             labels.add(BlueTools.LABELS[i]);
-        }
-        if (BlueTools.selected("reupload")) {
-            keys.add("skip");
-            labels.add("Skip high-confidence reuploads");
         }
         keys.add("hide");
         labels.add("Hide floating shortcut");
@@ -86,12 +81,6 @@ final class ToolMenu {
             labels.add(summary.isEmpty() ? "Share history & account guard" : summary + "\nShare history & account guard");
             jobs.add(() -> SocialTools.configure(a));
         }
-        if (BlueTools.enabled("reupload")) {
-            String result = Reuploads.status();
-            labels.add("Reupload detection status");
-            jobs.add(() -> new ToolDialog(a).setTitle("Reupload detection").setMessage(result)
-                    .setPositiveButton("Close", null).show());
-        }
         if (BlueTools.enabled("editor")) {
             labels.add("Pick a theme element");
             jobs.add(() -> ThemeEditor.start(a));
@@ -118,8 +107,8 @@ final class ToolMenu {
 
     private static void clear(Activity a) {
         String[] labels = {"Share history", "Subtitle and parts session",
-                "Reupload fingerprints", "Comment visits and saved discussions", "Theme rules"};
-        Runnable[] reset = {() -> SocialTools.clear(a), () -> VideoTools.clear(a), () -> Reuploads.clear(a),
+                "Comment visits and saved discussions", "Theme rules"};
+        Runnable[] reset = {() -> SocialTools.clear(a), () -> VideoTools.clear(a),
                 () -> CommentTracker.clear(a), () -> ThemeEditor.clear(a)};
         new ToolDialog(a).setTitle("Clear local data")
                 .setItems(labels, (d, i) -> new ToolDialog(a).setTitle(labels[i])

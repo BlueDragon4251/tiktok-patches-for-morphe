@@ -8,12 +8,12 @@ See [test coverage](docs/tiktok-48.4.2.md) and [on-device theme checks](docs/the
 
 ## Available patches
 
-This development branch has **44 patches**, including seven [optional BlueIT tools](docs/blueit-tools.md).
+This development branch has **43 patches**, including six [optional BlueIT tools](docs/blueit-tools.md).
 The stable download still points to the published release. To try the tools, use a bundle built from
 this branch. Choose the tools in Morphe, then enable them in **BlueIT Service → BlueIT tools**.
 
-The full acceptance run enables all 44 patches and the two Morphe extras **Change installer source**
-and **Disable Play Store updates**. All seven new patches are opt-in. **Automatic clear display**,
+The full acceptance run enables all 43 patches and the two Morphe extras **Change installer source**
+and **Disable Play Store updates**. All six new patches are opt-in. **Automatic clear display**,
 **Diagnostic tools** and **Theme engine** also default to off.
 
 <!-- PATCHES_START EXPANDED -->
@@ -54,7 +54,6 @@ and **Disable Play Store updates**. All seven new patches are opt-in. **Automati
 | `Playback speed` | Enables playback-speed controls for all videos and remembers the selected speed between videos. |
 | `Remember clear display` | Remembers TikTok's clear-display state between videos. |
 | `Resume videos after scrolling` | Continues supported videos from where playback stopped when returning after a scroll. |
-| `Reupload detection` | Compares local video fingerprints across post IDs and optionally skips strong matches. |
 | `Sanitize sharing links` | Removes tracking parameters from TikTok links before they are shared. |
 | `Show seekbar thumbnail` | Shows TikTok's video preview thumbnail while dragging the seekbar. |
 | `Show seekbar` | Shows TikTok's native video seekbar where it would normally be hidden. |
@@ -69,7 +68,7 @@ and **Disable Play Store updates**. All seven new patches are opt-in. **Automati
 
 1. Add `https://github.com/BlueDragon4251/tiktok-patches-for-morphe` as a patch source in Morphe Manager or refresh the existing online source. For local imports, download the `.mpp` from the [latest release](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/releases/latest) and replace the old local source.
 2. Select the original global TikTok **48.4.2** or **46.7.3** single APK. Both are stable targets in 1.4.1. No experimental toggle is needed.
-3. Choose the patches you want. The 1.4.1 test selection on the Galaxy A56 used the 37 released BlueIT patches plus **Disable Play Store updates**. For this branch, add any of the seven optional tools to that selection.
+3. Choose the patches you want. The 1.4.1 test selection on the Galaxy A56 used the 37 released BlueIT patches plus **Disable Play Store updates**. For this branch, add any of the six optional tools to that selection.
 
 ## Acceptance fixtures
 

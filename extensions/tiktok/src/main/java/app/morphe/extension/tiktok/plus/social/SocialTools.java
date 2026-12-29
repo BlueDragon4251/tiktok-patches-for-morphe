@@ -158,6 +158,11 @@ public final class SocialTools {
         return rid;
     }
 
+    static boolean hasId(View view, String name) {
+        int id = resourceId(view, name);
+        return id != 0 && view.getId() == id;
+    }
+
     static View find(View root, String id) {
         if (root == null) return null;
         int rid = resourceId(root, id);
@@ -243,9 +248,14 @@ public final class SocialTools {
                 if (!visible(input)) input = find(comments, "gxq");
                 if (visible(input)) {
                     View column = find(comments, "qb_");
-                    View tabs = find(column, "tab_layout");
-                    View header = visible(tabs) && visible(find(column, "h0g")) ? tabs : null;
-                    badge(input, GuardBadge.IDENTITY, options.alias, owner, header);
+                    // A56 single-page sheets use a centered count and sort icon
+                    // instead of the multi-page tab strip. Never anchor a missing
+                    // header to the composer: that covers the last comment.
+                    View title = find(find(column, "h0e"), "yl4");
+                    if (!visible(title)) title = find(column, "tab_layout");
+                    if (visible(title) && visible(find(column, "h0g"))) {
+                        badge(input, GuardBadge.IDENTITY, options.alias, owner, title);
+                    }
                     if (options.comment) {
                         budget = 65;
                         locateAction(input, false, false, 0);

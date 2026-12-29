@@ -49,16 +49,16 @@ jobs:
               print("BUNDLE_PATCHER=2.9.1")
           with open("bundle/patches-list.json") as fd:
               catalog = json.load(fd)["patches"]
-          assert len({p["name"] for p in catalog}) == len(catalog) == 44
+          assert len({p["name"] for p in catalog}) == len(catalog) == 43
           for patch in catalog:
               targets = {t["version"]: t["experimental"] for c in patch["compatibility"]
                          if c["packageName"] == "com.zhiliaoapp.musically" for t in c["targets"]}
               assert targets == {"48.4.2": False, "46.7.3": False}, (patch["name"], targets)
               legacy = patch["compatiblePackages"]["com.zhiliaoapp.musically"]
               assert len(legacy) == 2 and set(legacy) == set(targets), (patch["name"], legacy)
-          tools = set(["Smart share history","In-video search","Account guard","Automatic part finder","Reupload detection","Comment update tracker","Interactive theme editor"])
+          tools = set(["Smart share history","In-video search","Account guard","Automatic part finder","Comment update tracker","Interactive theme editor"])
           assert tools <= {p["name"] for p in catalog if p["use"] is False}, "Tools must remain opt-in"
-          print("MORPHE_ANDROID_DEX=PASS CATALOG=44")
+          print("MORPHE_ANDROID_DEX=PASS CATALOG=43")
           PY
           python3 .github/scripts/generate_patches_readme.py "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" patches-list.json README.md
           grep -F '48.4.2' README.md
@@ -176,7 +176,7 @@ jobs:
           print([(b.get("meta", {}).get("source"), len(b["patches"])) for b in data])
           print("Declared candidates:", sorted(expected))
           tiktok_patches = tiktok.get('patches') or {}
-          assert len(expected) == 44 and expected == set(tiktok_patches), f'TikTok patch catalog mismatch: {sorted(expected ^ set(tiktok_patches))}'
+          assert len(expected) == 43 and expected == set(tiktok_patches), f'TikTok patch catalog mismatch: {sorted(expected ^ set(tiktok_patches))}'
           for name, config in tiktok_patches.items():
               config['enabled'] = True
           required_extras = set(json.loads(os.environ['MORPHE_EXTRAS']))
@@ -253,8 +253,8 @@ jobs:
                   failures.append(f"full catalog: unexpected applied patches: {unexpected}")
               if missing_extras:
                   failures.append(f"full catalog: Morphe extras not applied: {missing_extras}")
-              if len(expected) != 44:
-                  failures.append("full catalog: generated metadata did not select all 44 ${{ matrix.version }} patches")
+              if len(expected) != 43:
+                  failures.append("full catalog: generated metadata did not select all 43 ${{ matrix.version }} patches")
 
           if failures:
               for failure in failures:
@@ -345,7 +345,7 @@ jobs:
           with open(sys.argv[1]) as source:
               data = json.load(source)
           assert data['success'] and not data.get('failedPatches')
-          assert data['packageVersion'] == '46.7.3' and len(data['appliedPatches']) == 46
+          assert data['packageVersion'] == '46.7.3' and len(data['appliedPatches']) == 45
           PY
           "$BT/zipalign" -f -P 16 4 "$tmp/previous-patched.apk" "$tmp/previous-aligned.apk"
           "$BT/apksigner" sign --ks "$tmp/test.p12" --ks-pass env:PROBE_KS_PASS \

@@ -155,8 +155,72 @@ public final class CommentGuardTest {
         layoutRoot();
         alias.onPreDraw();
         assertEquals(View.VISIBLE, alias.getVisibility());
-        assertTrue(alias.getY() > 80);
+        assertTrue(alias.getX() >= 185 && alias.getX() + alias.getWidth() <= 300);
+        assertTrue(alias.getY() >= 36 && alias.getY() + alias.getHeight() <= 80);
         assertFalse(alias.isClickable());
+        View close = add(header, "close", new Button(activity));
+        position(close, 185, 0, 115, 44);
+        layoutRoot();
+        alias.onPreDraw();
+        assertEquals(View.INVISIBLE, alias.getVisibility());
+    }
+
+    @Test public void a56SingleTitleAvoidsSortAndTheSeparateCloseOverlay() {
+        panel.setVisibility(View.GONE);
+        FrameLayout sheet = (FrameLayout) collapsed.getParent();
+        FrameLayout column = group(sheet, "qb_");
+        FrameLayout header = group(column, "h0e");
+        FrameLayout row = group(group(header, "h0d"), "yl5");
+        View count = add(row, "yl4", new android.widget.TextView(activity));
+        View sort = add(row, "n7u", new Button(activity));
+        View pager = group(column, "h0g");
+        FrameLayout overlay = group(sheet, "gwm");
+        View close = add(overlay, "e9k", new Button(activity));
+        View emptyHost = group(overlay, "gzb");
+        position(collapsed, 0, 180, 300, 58);
+        position(header, 0, 0, 300, 44);
+        position(row, 0, 0, 300, 44);
+        position(count, 94, 0, 86, 44);
+        position(sort, 182, 0, 26, 44);
+        position(pager, 0, 44, 300, 194);
+        position(overlay, 0, 0, 300, 44);
+        position(close, 270, 0, 30, 44);
+        position(emptyHost, 0, 0, 270, 44);
+        layoutRoot();
+        GuardBadge alias = badge(scan(), GuardBadge.IDENTITY);
+        assertNotNull(alias);
+        layoutRoot();
+        alias.onPreDraw();
+        assertEquals(View.VISIBLE, alias.getVisibility());
+        assertTrue(alias.getWidth() > 1);
+        assertTrue(alias.getX() >= 0 && alias.getX() + alias.getWidth() < 94);
+        assertTrue(alias.getY() >= 0 && alias.getY() + alias.getHeight() <= 44);
+        assertFalse(alias.isClickable());
+
+        // The real close overlay is not a sibling of the title. A button can
+        // move to the opposite side without triggering a new screen scan.
+        position(close, 0, 0, 94, 44);
+        layoutRoot();
+        alias.onPreDraw();
+        layoutRoot();
+        assertEquals(View.VISIBLE, alias.getVisibility());
+        assertTrue(alias.getX() > 208 && alias.getX() + alias.getWidth() <= 300);
+        count.setVisibility(View.GONE);
+        alias.onPreDraw();
+        assertEquals(View.INVISIBLE, alias.getVisibility());
+    }
+
+    @Test public void missingHeaderNeverPlacesAnAliasOverTheListOrRemovesConfirmation() {
+        panel.setVisibility(View.GONE);
+        Button action = add(collapsed, "comment_action", new Button(activity));
+        action.setText("Post comment");
+        action.setClickable(true);
+        position(collapsed, 0, 180, 300, 58);
+        position(action, 245, 0, 52, 50);
+        layoutRoot();
+        SocialTools.Session screen = scan();
+        assertNull(badge(screen, GuardBadge.IDENTITY));
+        assertSame(action, badge(screen, GuardBadge.CONFIRM).target);
     }
 
     @Test public void disabledSendIsMeasuredAndCoveredOnFirstEnabledDrawWithoutRescan() {
@@ -215,6 +279,9 @@ public final class CommentGuardTest {
 
     @Test public void incompleteComposerDoesNotCaptureOtherControls() {
         editor.setVisibility(View.GONE);
+        FrameLayout column = group((FrameLayout) collapsed.getParent(), "qb_");
+        group(group(column, "h0g"), "tab_layout");
+        layoutRoot();
         SocialTools.Session screen = scan();
         assertNull(badge(screen, GuardBadge.CONFIRM));
         assertSame(collapsed, badge(screen, GuardBadge.IDENTITY).target);

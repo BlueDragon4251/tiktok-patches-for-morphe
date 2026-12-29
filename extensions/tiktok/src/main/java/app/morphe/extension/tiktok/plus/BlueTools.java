@@ -13,7 +13,6 @@ import android.view.View;
 
 import app.morphe.extension.tiktok.plus.comments.CommentTracker;
 import app.morphe.extension.tiktok.plus.editor.ThemeEditor;
-import app.morphe.extension.tiktok.plus.reupload.Reuploads;
 import app.morphe.extension.tiktok.plus.social.SocialTools;
 import app.morphe.extension.tiktok.plus.video.VideoTools;
 
@@ -24,9 +23,9 @@ import java.util.List;
 
 /** Shared entry points. No timers or model inspection until a selected tool is enabled. */
 public final class BlueTools implements Application.ActivityLifecycleCallbacks {
-    static final String[] KEYS = {"share", "search", "guard", "series", "reupload", "comments", "editor"};
+    static final String[] KEYS = {"share", "search", "guard", "series", "comments", "editor"};
     static final String[] LABELS = {"Smart share history", "In-video search", "Account guard",
-            "Automatic part finder", "Reupload detection", "Comment update tracker", "Interactive theme editor"};
+            "Automatic part finder", "Comment update tracker", "Interactive theme editor"};
     private static volatile int installed, active;
     private static volatile SharedPreferences prefs;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -34,7 +33,7 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
     private static final java.util.WeakHashMap<Object, WeakReference<View>> roots = new java.util.WeakHashMap<>();
     private static WeakReference<Activity> foreground = new WeakReference<>(null);
     private static volatile String video = "";
-    private static volatile long position, duration, lastProgress;
+    private static volatile long lastProgress;
     private static volatile String previousAccount = "";
     private static volatile int epoch;
     private static final java.util.ArrayDeque<List<?>> batches = new java.util.ArrayDeque<>();
@@ -53,9 +52,8 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
     public static void installSearch() { installed |= 2; }
     public static void installGuard() { installed |= 4; }
     public static void installSeries() { installed |= 8; }
-    public static void installReupload() { installed |= 16; }
-    public static void installComments() { installed |= 32; }
-    public static void installEditor() { installed |= 64; }
+    public static void installComments() { installed |= 16; }
+    public static void installEditor() { installed |= 32; }
     public static boolean available() { load(); return installed != 0; }
 
     static int bit(String key) {
@@ -95,7 +93,6 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
             if ((changed & (bit("share") | bit("guard"))) != 0) SocialTools.disable();
             if (seriesChanged) nextScan = 0;
             if (searchChanged || seriesChanged) VideoTools.settingsChanged(searchChanged, seriesChanged);
-            if (!enabled("reupload")) Reuploads.disable();
             if (!enabled("comments")) CommentTracker.disable();
             if (!enabled("editor")) ThemeEditor.disable();
             if (active == 0) { ToolMenu.detach(); resetPlayback(); }
@@ -168,8 +165,6 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
 
     public static void progress(String id, long at, long length) {
         if (active == 0 || id == null || id.isEmpty() || at < 0 || length <= 0) return;
-        position = at;
-        duration = length;
         video = id;
         lastProgress = SystemClock.elapsedRealtime();
     }
@@ -219,25 +214,8 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
 
     private static void resetPlayback() {
         video = "";
-        lastProgress = position = duration = nextScan = 0;
+        lastProgress = nextScan = 0;
         VideoTools.disable();
-        Reuploads.disable();
-    }
-
-    public static boolean isActivePanel(View pager) {
-        Activity activity = foreground.get();
-        if (activity == null || pager == null || !pager.isShown() || !pager.hasWindowFocus()
-                || video.isEmpty() || pager.getRootView() != activity.getWindow().getDecorView()) return false;
-        for (WeakReference<Object> reference : panels) {
-            Object panel = reference.get();
-            if (panel == null || !video.equals(invoke(panelAweme(panel), "getAid"))) continue;
-            Object host = invoke(panel, "getActivity");
-            if (host != null && host != activity) continue;
-            Object root = playerRoot(panel);
-            if (root instanceof View && root != pager && ((View) root).findViewById(pager.getId()) != pager) continue;
-            return true;
-        }
-        return false;
     }
 
     public static boolean ownsPlayer(Object panel) {
@@ -308,9 +286,6 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
             sessionStarted = true;
             if (enabled("search") || enabled("series")) syncPlayer();
             if (enabled("comments")) CommentTracker.tick(a);
-            if (enabled("reupload") && SystemClock.elapsedRealtime() - lastProgress < 900) {
-                Reuploads.tick(a, root, video, position, duration, prefs.getBoolean("skip", false));
-            }
             screen(a, root);
             View focused = root;
             if (Build.VERSION.SDK_INT >= 29 && !root.hasWindowFocus()) {

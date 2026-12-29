@@ -314,9 +314,17 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
             return column != null && direct(column, 0x7f0a18b1) != null
                     && group.isShown() && group.getGlobalVisibleRect(visible) ? group : null;
         }
-        if (id == 0x7f0a6ea3) { // x36: only inspect the overlay host, never its chat or feed siblings.
-            ViewGroup overlay = direct(group, 0x7f0a187f);
-            return overlay == null ? null : locate(overlay, depth + 1);
+        if (id == 0x7f0a6ea3) {
+            // Search in SplashActivity nests a second x36 around the detail player.
+            // Only follow direct x36 hosts and their gz4 overlays in front-to-back
+            // order. Never walk the retained pager, chat or the collapsed footer.
+            for (int i = group.getChildCount() - 1; i >= 0 && budget > 0; i--) {
+                View child = group.getChildAt(i);
+                if (child.getId() != 0x7f0a187f && child.getId() != 0x7f0a6ea3) continue;
+                ViewGroup found = locate(child, depth + 1);
+                if (found != null) return found;
+            }
+            return null;
         }
         if (id == 0x7f0a1523 || id == 0x7f0a9cf2 || id == 0x7f0a4c3e) return null;
         for (int i = group.getChildCount() - 1; i >= 0 && budget > 0; i--) {

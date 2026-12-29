@@ -44,20 +44,6 @@ a match. The index keeps up to 384 posts in memory and only uses posts TikTok ha
 loaded. A missing part may appear after you view more of the creator's posts. Results are
 suggestions. The tool does not crawl profiles or automatically open another video.
 
-**Reupload detection** compares the duration and small visual fingerprints from different
-points in a playing video with those from earlier posts under different IDs. Similar videos
-get a notice. **Skip high-confidence reuploads** is a separate opt-in. It requires a later
-matching sample and a compatible pager. It may miss edits and can mistake a common intro for
-a match. Short clips under four seconds, still content, secure windows, unsupported renderers
-and Android versions before API 26 are excluded. Sampling requires a known account and a
-focused feed. Only fingerprints, hashed identifiers and times are kept, up to 384 entries
-for 30 days. No video or screenshot is saved by this tool.
-
-While the video is playing, open **BlueIT tools → Reupload detection status** to check
-how many usable samples were captured and whether the history check finished. This is a
-snapshot taken as the menu opens. It contains no account names, video IDs or pictures.
-A missing notice alone does not establish that the video was checked.
-
 ## Comments
 
 **Comment update tracker** records a baseline on the first visible visit to a video's
@@ -93,7 +79,7 @@ The separate share history reset preserves the account guard aliases and prefere
 
 See the [acceptance results for v1.5.0-dev.80](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52552855868).
 
-The acceptance workflow builds the Android bundle, checks all seven default-off catalog entries,
+The acceptance workflow builds the Android bundle, checks all six default-off catalog entries,
 tests individual patch applications, validates every required native binding, and runs an offline
 settings probe on disposable emulators. The probe checks each switch in isolation. Real sends,
 account changes and publishing are outside those tests.
