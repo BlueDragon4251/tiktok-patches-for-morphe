@@ -8,12 +8,14 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -46,8 +48,9 @@ final class EditorPicker extends FrameLayout {
     static Dialog show(Activity activity, View root) {
         Dialog picker = new Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar);
         EditorPicker content = new EditorPicker(activity, picker, root);
-        picker.setContentView(content);
         Window window = picker.getWindow();
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false);
+        picker.setContentView(content);
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.setLayout(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
@@ -90,6 +93,28 @@ final class EditorPicker extends FrameLayout {
         edit = button(row, "Edit", this::edit);
         button(row, "Cancel", dialog::dismiss);
         select(0);
+    }
+
+    // Keep the tap layer and outline in screen coordinates. FrameLayout positions the
+    // controls inside this padding for both gravities, on every inset/rotation change.
+    @Override public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            setPadding(bars.left, bars.top, bars.right, bars.bottom);
+        } else {
+            int left = insets.getSystemWindowInsetLeft(), top = insets.getSystemWindowInsetTop();
+            int right = insets.getSystemWindowInsetRight(), bottom = insets.getSystemWindowInsetBottom();
+            if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                android.view.DisplayCutout cutout = insets.getDisplayCutout();
+                left = Math.max(left, cutout.getSafeInsetLeft());
+                top = Math.max(top, cutout.getSafeInsetTop());
+                right = Math.max(right, cutout.getSafeInsetRight());
+                bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+            }
+            setPadding(left, top, right, bottom);
+        }
+        return insets;
     }
 
     private int dp(int value) {

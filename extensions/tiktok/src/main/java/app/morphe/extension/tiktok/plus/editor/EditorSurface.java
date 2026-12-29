@@ -132,8 +132,25 @@ final class EditorSurface {
         return hits;
     }
 
-    // Inspect only the branch beneath the tap. A selection can be moved to a parent
-    // to change the surface behind a label without tinting its siblings.
+    // A full-size, anonymous overlay host can precede the actual content in hit order.
+    // Keep it as a fallback. Never prefer a sibling behind a painted or interactive path.
+    private static boolean emptyCover(ArrayList<Hit> branch, Rect parent) {
+        Hit first = branch.get(0);
+        if (appId(first.view) || first.bounds.width() < parent.width() * .9f
+                || first.bounds.height() < parent.height() * .9f) return false;
+        for (Hit hit : branch) {
+            View v = hit.view;
+            if (!(v instanceof ViewGroup) || v.isClickable() || v.isLongClickable()
+                    || v.getContentDescription() != null || !v.willNotDraw()) return false;
+            Drawable background = v.getBackground();
+            if (background != null && background.getOpacity() != android.graphics.PixelFormat.TRANSPARENT)
+                return false;
+            if (android.os.Build.VERSION.SDK_INT >= 23 && v.getForeground() != null) return false;
+        }
+        return true;
+    }
+
+    // Only the chosen branch contributes ancestors to the Inner/Outer controls.
     private static boolean visitPoint(String scope, View root, View node, int x, int y, int[] origin,
                                       ArrayList<Hit> hits, int depth, int[] budget) {
         if (depth > MAX_DEPTH || ++budget[0] > MAX_VISITS || skip(node)) return false;
@@ -143,9 +160,14 @@ final class EditorSurface {
         if (!bounds.contains(x, y)) return false;
         if (node instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) node;
+            ArrayList<Hit> fallback = null;
             for (int i = group.getChildCount() - 1; i >= 0 && budget[0] < MAX_VISITS; i--) {
-                if (visitPoint(scope, root, group.getChildAt(i), x, y, origin, hits, depth + 1, budget)) break;
+                if (!visitPoint(scope, root, group.getChildAt(i), x, y, origin, hits, depth + 1, budget)) continue;
+                if ((i == 0 && fallback == null) || !emptyCover(hits, bounds)) break;
+                if (fallback == null) fallback = new ArrayList<>(hits);
+                hits.clear();
             }
+            if (hits.isEmpty() && fallback != null) hits.addAll(fallback);
         }
         String id = key(scope, root, node);
         if (ThemeRule.validKey(id)) hits.add(new Hit(node, id, bounds));

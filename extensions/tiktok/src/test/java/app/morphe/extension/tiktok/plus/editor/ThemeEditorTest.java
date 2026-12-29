@@ -195,6 +195,30 @@ public class ThemeEditorTest {
         assertNull(EditorSurface.key(scope, root, root));
     }
 
+    @Test public void transparentFullSizeHostDefersToVisibleLabelsButKeepsItsOwnFallback() {
+        TextView other = title(first);
+        other.setId(0x7f0a5258);
+        other.layout(10, 125, 310, 210);
+        FrameLayout host = new FrameLayout(activity);
+        host.setWillNotDraw(true);
+        first.addView(host);
+        host.layout(0, 0, first.getWidth(), first.getHeight());
+        int[] point = new int[2];
+        first.getLocationOnScreen(point);
+        int x = point[0] + 30, y = point[1] + 30;
+        ArrayList<EditorSurface.Hit> hits = EditorSurface.pick(activity, root, x, y);
+        assertSame(title, hits.get(0).view);
+        assertSame(first, hits.get(1).view);
+        assertSame(other, EditorSurface.pick(activity, root, x, point[1] + 160).get(0).view);
+        assertSame(host, EditorSurface.pick(activity, root, x, point[1] + 220).get(0).view);
+
+        host.setClickable(true);
+        assertSame(host, EditorSurface.pick(activity, root, x, y).get(0).view);
+        host.setClickable(false);
+        host.setBackgroundColor(Color.BLACK);
+        assertSame(host, EditorSurface.pick(activity, root, x, y).get(0).view);
+    }
+
     @Test public void untrustedImportsAreBoundedAndAtomic() throws Exception {
         register(title, "#011122", "auto");
         String good = ThemeRule.encode(rules);
