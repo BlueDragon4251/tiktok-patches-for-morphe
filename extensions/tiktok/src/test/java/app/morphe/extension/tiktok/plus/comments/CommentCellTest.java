@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Color;
 import android.view.View;
 
+import com.ss.android.ugc.aweme.comment.model.Comment;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -15,17 +17,46 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(manifest = Config.NONE, sdk = 28)
 public class CommentCellTest {
-    private static class Comment {
-        String cid = "6789012345";
-        String root, reply, direct, text;
-        Object created = 1_800_000_005L;
-        public String getCid() { return cid; }
-        public long getAwemeId() { return 800L; }
-        public String getRootCommentId() { return root; }
-        public String getReplyId() { return reply; }
-        public String getDirectReplyCid() { return direct; }
-        public String getText() { return text; }
-        public Object getCreateTime() { return created; }
+    private static class Manager {
+        private final Comment bound;
+        Manager(Comment bound) { this.bound = bound; }
+    }
+
+    private static final class ReplyManager extends Manager {
+        private static final Comment shared = new Comment();
+        private final Comment extra;
+        ReplyManager(Comment bound, Comment extra) {
+            super(bound);
+            this.extra = extra;
+        }
+    }
+
+    @Test public void textlessReplyUsesInheritedModelDespiteInvalidPlaceholder() throws Exception {
+        Comment reply = new Comment();
+        reply.root = "91";
+        Comment placeholder = new Comment();
+        placeholder.cid = "0";
+        ReplyManager manager = new ReplyManager(reply, placeholder);
+        CommentTracker.Cell row = CommentTracker.resolve(manager);
+        assertNotNull(row);
+        assertEquals("91", row.root);
+        assertEquals("800", row.aid);
+        assertEquals("Comment …012345", row.snippet);
+
+        placeholder.cid = "77";
+        placeholder.aid = 0;
+        assertEquals(reply.cid, CommentTracker.resolve(manager).id);
+        assertNull(CommentTracker.resolve(new ReplyManager(null, placeholder)));
+    }
+
+    @Test public void duplicateReferencesAreSafeButDistinctModelsAreAmbiguous() throws Exception {
+        Comment reply = new Comment(), parent = new Comment();
+        parent.cid = "91";
+        reply.root = parent.cid;
+        assertEquals(reply.cid, CommentTracker.resolve(new ReplyManager(reply, reply)).id);
+        assertNull(CommentTracker.resolve(new ReplyManager(reply, parent)));
+        assertNull(CommentTracker.resolve(new ReplyManager(parent, reply)));
+        assertNull(CommentTracker.resolve(null));
     }
 
     @Test public void nestedRepliesPreferTheThreadRootOverIntermediateParents() {

@@ -17,6 +17,7 @@ import app.morphe.extension.tiktok.plus.BlueTools;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -85,17 +86,31 @@ public final class CommentTracker {
         try {
             Cell old = cells.remove(view);
             if (old != null) old.remove(view);
-            if (manager == null) return;
-            for (Field field : manager.getClass().getDeclaredFields()) {
-                if (!field.getType().getName().equals("com.ss.android.ugc.aweme.comment.model.Comment")) continue;
+            Cell row = resolve(manager);
+            if (row != null) cells.put(view, row);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {}
+    }
+
+    static Cell resolve(Object manager) throws IllegalAccessException {
+        if (manager == null) return null;
+        Cell result = null;
+        Object selected = null;
+        for (Class<?> type = manager.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers()) ||
+                        !field.getType().getName().equals("com.ss.android.ugc.aweme.comment.model.Comment")) continue;
                 field.setAccessible(true);
                 Object model = field.get(manager);
-                if (model == null) continue;
+                if (model == null || model == selected) continue;
                 Cell row = new Cell(model);
-                if (valid(row.id) && valid(row.aid)) cells.put(view, row);
-                return;
+                if (!valid(row.id) || !valid(row.aid)) continue;
+                // Two distinct valid models may refer to a reply and its parent. Never guess.
+                if (result != null) return null;
+                selected = model;
+                result = row;
             }
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {}
+        }
+        return result;
     }
 
     public static void tick(Activity activity) {
