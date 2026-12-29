@@ -11,6 +11,7 @@ import java.lang.ref.WeakReference;
 import java.util.Map;
 import java.util.WeakHashMap;
 import app.morphe.extension.shared.Logger;
+import app.morphe.extension.tiktok.plus.editor.EditorSurface;
 
 /** Roots supplied by verified native lifecycle hooks. No labels, dimensions or class-name guesses. */
 public final class ThemeNativeTargets {
@@ -88,25 +89,25 @@ public final class ThemeNativeTargets {
     }
 
     private static void background(View view, int value, Drawable replacement, Target target) {
-        Drawable current = view.getBackground();
+        Drawable current = EditorSurface.presetBackground(view);
+        ColorStateList tint = EditorSurface.presetTint(view);
         Fill fill = target.fills.get(view);
         boolean changedInPlace = fill != null && current == fill.applied && current instanceof ColorDrawable
                 && ((ColorDrawable) current).getColor() != fill.appliedColor;
         if (fill == null || current != fill.applied || changedInPlace) {
             Drawable nativeValue = changedInPlace ? new ColorDrawable(((ColorDrawable) current).getColor()) : current;
-            fill = new Fill(nativeValue, view.getBackgroundTintList());
+            fill = new Fill(nativeValue, tint);
             target.fills.put(view, fill);
-        } else if (view.getBackgroundTintList() != null) {
-            fill.tint = view.getBackgroundTintList();
+        } else if (tint != null) {
+            fill.tint = tint;
         }
         if (replacement != null) {
-            if (current != replacement) view.setBackground(replacement);
+            current = replacement;
         } else if (!(current instanceof ColorDrawable) || ((ColorDrawable) current).getColor() != value) {
             // Do not mutate TikTok's ColorDrawable: keep the native snapshot intact for Default.
-            view.setBackground(new ColorDrawable(value));
+            current = new ColorDrawable(value);
         }
-        if (view.getBackgroundTintList() != null) view.setBackgroundTintList(null);
-        fill.applied = view.getBackground();
+        fill.applied = EditorSurface.setPresetBackground(view, current, null);
         fill.appliedColor = value;
     }
 
@@ -137,7 +138,7 @@ public final class ThemeNativeTargets {
         for (int i = 0; i < parent.getChildCount(); i++) {
             View view = parent.getChildAt(i);
             if (!(view instanceof ViewGroup) || isOwned(view)) continue;
-            Drawable background = view.getBackground();
+            Drawable background = EditorSurface.presetBackground(view);
             if (background instanceof ColorDrawable && !ThemePanelContrast.ownsPlane(view) && pageFill(((ColorDrawable) background).getColor(), target.palette)) {
                 color(view, overlay ? Color.TRANSPARENT : target.palette.background, target);
             }
@@ -322,12 +323,11 @@ public final class ThemeNativeTargets {
                 for (Map.Entry<View, Fill> entry : fills.entrySet()) {
                     View target = entry.getKey();
                     Fill fill = entry.getValue();
-                    Drawable current = target.getBackground();
-                    if (current == fill.applied && target.getBackgroundTintList() == null
+                    Drawable current = EditorSurface.presetBackground(target);
+                    if (current == fill.applied && EditorSurface.presetTint(target) == null
                             && (!(current instanceof ColorDrawable)
                             || ((ColorDrawable) current).getColor() == fill.appliedColor)) {
-                        target.setBackground(fill.original);
-                        target.setBackgroundTintList(fill.tint);
+                        EditorSurface.setPresetBackground(target, fill.original, fill.tint);
                     }
                 }
                 fills.clear();

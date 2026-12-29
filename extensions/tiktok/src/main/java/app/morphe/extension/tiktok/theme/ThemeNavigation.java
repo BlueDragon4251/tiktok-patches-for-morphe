@@ -17,6 +17,8 @@ import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import app.morphe.extension.tiktok.plus.editor.EditorSurface;
+
 /** UI-thread state for a single native bar. Only the verified 48.4.2 slots get foreground overrides. */
 final class ThemeNavigation {
     static final int PROFILE_HEADER = 0x7f0a5249; // rs0
@@ -144,7 +146,8 @@ final class ThemeNavigation {
             TextView label = (TextView) view;
             if (tab != null) {
                 if (!isTitle(tab, label)) return;
-            } else if (id != TITLE && id != SUBTITLE && (id != View.NO_ID || label.getBackground() != null)) {
+            } else if (id != TITLE && id != SUBTITLE
+                    && (id != View.NO_ID || EditorSurface.presetBackground(label) != null)) {
                 return;
             }
             ColorStateList desired = selected && id != SUBTITLE ? primary : secondary;
@@ -161,12 +164,11 @@ final class ThemeNavigation {
                     saved.appliedEnd = label.getCompoundDrawableTintList();
                 }
             }
-            ColorStateList current = label.getTextColors();
+            ColorStateList current = EditorSurface.presetText(label);
             if (current == desired) return;
             Ink ink = state(view);
             if (current != ink.appliedText) ink.text = current;
-            label.setTextColor(desired);
-            ink.appliedText = label.getTextColors();
+            ink.appliedText = EditorSurface.setPresetText(label, desired);
         } else if (view instanceof ImageView) {
             ImageView image = (ImageView) view;
             String type = image.getClass().getSimpleName();
@@ -236,7 +238,8 @@ final class ThemeNavigation {
             Ink ink = entry.getValue();
             if (view instanceof TextView) {
                 TextView label = (TextView) view;
-                if (label.getTextColors() == ink.appliedText) label.setTextColor(ink.text);
+                if (EditorSurface.presetText(label) == ink.appliedText)
+                    EditorSurface.setPresetText(label, ink.text);
                 if (ink.appliedEnd != null && android.os.Build.VERSION.SDK_INT >= 24
                         && label.getCompoundDrawableTintList() == ink.appliedEnd)
                     label.setCompoundDrawableTintList(ink.end);

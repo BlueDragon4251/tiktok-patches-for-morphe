@@ -26,6 +26,12 @@ import org.robolectric.annotation.LooperMode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 
+import app.morphe.extension.shared.Utils;
+import app.morphe.extension.tiktok.theme.ThemeEngine;
+import app.morphe.extension.tiktok.theme.ThemeNativeTargets;
+import app.morphe.extension.tiktok.theme.ThemeStateStore;
+import fixtures.tiktok.NativeTab;
+
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
@@ -163,6 +169,93 @@ public class ThemeEditorTest {
         title.setBackground(replacement);
         EditorSurface.restore();
         assertSame(replacement, title.getBackground());
+    }
+
+    private void installTab() {
+        Utils.setContext(activity);
+        first.setId(0x7f0a4c3e);
+        first.removeView(title);
+        NativeTab tab = new NativeTab(activity);
+        tab.setId(0x7f0a4c36);
+        first.addView(tab);
+        tab.addView(title);
+        tab.setSelected(true);
+    }
+
+    @Test public void presetRedrawAndDefaultDoNotDisplaceEditorOrRetainItAfterUndo() {
+        installTab();
+        Drawable nativeBar = first.getBackground();
+        ColorStateList nativeText = title.getTextColors();
+        ColorStateList nativeTint = ColorStateList.valueOf(Color.RED);
+        first.setBackgroundTintList(nativeTint);
+        ThemeStateStore.saveUserPreset(activity, "arctic_blue");
+        ThemeNativeTargets.navigation(first);
+        assertEquals(ThemeEngine.textColor(activity), title.getCurrentTextColor());
+        assertNull(first.getBackgroundTintList());
+
+        register(first, "#123456", "");
+        register(title, "", "#FF00FF");
+        EditorSurface.apply(activity, root, rules);
+        Drawable custom = first.getBackground();
+        assertTrue(custom instanceof GradientDrawable);
+        for (int i = 0; i < 3; i++) {
+            ThemeNativeTargets.navigation(first);
+            assertSame(custom, first.getBackground());
+            assertEquals(Color.MAGENTA, title.getCurrentTextColor());
+        }
+
+        ThemeStateStore.saveUserPreset(activity, "default");
+        ThemeNativeTargets.navigation(first);
+        assertSame(custom, first.getBackground());
+        assertNull(first.getBackgroundTintList());
+        assertEquals(Color.MAGENTA, title.getCurrentTextColor());
+        EditorSurface.restore();
+        assertSame(nativeBar, first.getBackground());
+        assertSame(nativeTint, first.getBackgroundTintList());
+        assertSame(nativeText, title.getTextColors());
+    }
+
+    @Test public void backgroundOnlyRuleAllowsPresetInkAndUndoRevealsCurrentPreset() {
+        installTab();
+        Drawable nativeBar = first.getBackground();
+        Drawable nativeLabel = title.getBackground();
+        register(first, "#113355", "");
+        register(title, "#882255", "");
+        EditorSurface.apply(activity, root, rules);
+        Drawable customBar = first.getBackground();
+        Drawable customLabel = title.getBackground();
+        ThemeStateStore.saveUserPreset(activity, "arctic_blue");
+        ThemeNativeTargets.navigation(first);
+        assertSame(customBar, first.getBackground());
+        assertSame(customLabel, title.getBackground());
+        assertEquals(ThemeEngine.textColor(activity), title.getCurrentTextColor());
+
+        EditorSurface.restore();
+        assertSame(nativeLabel, title.getBackground());
+        assertEquals(ThemeEngine.surfaceColor(activity), ((ColorDrawable) first.getBackground()).getColor());
+        assertEquals(ThemeEngine.textColor(activity), title.getCurrentTextColor());
+        ThemeStateStore.saveUserPreset(activity, "default");
+        ThemeNativeTargets.navigation(first);
+        assertSame(nativeBar, first.getBackground());
+        assertEquals(Color.BLACK, title.getCurrentTextColor());
+    }
+
+    @Test public void nativeTabRebindBecomesTheNewDefaultBehindATextRule() {
+        installTab();
+        ThemeStateStore.saveUserPreset(activity, "arctic_blue");
+        ThemeNativeTargets.navigation(first);
+        register(title, "", "#FF00FF");
+        EditorSurface.apply(activity, root, rules);
+        assertEquals(Color.MAGENTA, title.getCurrentTextColor());
+        title.setTextColor(Color.GREEN);
+        ThemeNativeTargets.navigation(first);
+        assertEquals(ThemeEngine.textColor(activity), title.getCurrentTextColor());
+        EditorSurface.apply(activity, root, rules);
+        ThemeStateStore.saveUserPreset(activity, "default");
+        ThemeNativeTargets.navigation(first);
+        assertEquals(Color.MAGENTA, title.getCurrentTextColor());
+        EditorSurface.restore();
+        assertEquals(Color.GREEN, title.getCurrentTextColor());
     }
 
     @Test public void manualAndAutomaticContrastHandleAlpha() {

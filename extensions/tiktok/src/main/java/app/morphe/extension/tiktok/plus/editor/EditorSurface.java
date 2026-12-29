@@ -29,7 +29,8 @@ import java.util.WeakHashMap;
 import app.morphe.extension.tiktok.theme.ThemeEngine;
 
 /** Scoped native View overrides. No content matching or replacement of touch listeners. */
-final class EditorSurface {
+public final class EditorSurface {
+    private EditorSurface() {}
     private static final int MAX_VISITS = 2400, MAX_DEPTH = 72;
     private static final WeakHashMap<View, Saved> APPLIED = new WeakHashMap<>();
     private static final Set<String> ANONYMOUS = new HashSet<>();
@@ -217,6 +218,58 @@ final class EditorSurface {
         if (old == null) return;
         v.removeOnAttachStateChangeListener(DETACH);
         try { old.restore(v); } catch (RuntimeException | LinkageError ignored) { }
+    }
+
+    // Native preset hooks run every frame. When the editor owns a property, let
+    // presets update the value that Undo will reveal, never the displayed override.
+    // Identity checks also let a later native rebind take effect independently.
+    private static Saved editedFill(View view) {
+        Saved saved = APPLIED.get(view);
+        return saved != null && saved.fill != null && view.getBackground() == saved.fill ? saved : null;
+    }
+
+    public static Drawable presetBackground(View view) {
+        Saved saved = editedFill(view);
+        return saved != null ? saved.nativeFill : view.getBackground();
+    }
+
+    public static ColorStateList presetTint(View view) {
+        ColorStateList tint = view.getBackgroundTintList();
+        Saved saved = editedFill(view);
+        return saved != null && tint == null ? saved.nativeTint : tint;
+    }
+
+    public static Drawable setPresetBackground(View view, Drawable fill, ColorStateList tint) {
+        Saved saved = editedFill(view);
+        if (saved != null) {
+            saved.nativeFill = fill;
+            saved.nativeTint = tint;
+            if (view.getBackgroundTintList() != null) view.setBackgroundTintList(null);
+            return fill;
+        }
+        if (view.getBackground() != fill) view.setBackground(fill);
+        if (view.getBackgroundTintList() != tint) view.setBackgroundTintList(tint);
+        return view.getBackground();
+    }
+
+    private static Saved editedText(TextView view) {
+        Saved saved = APPLIED.get(view);
+        return saved != null && saved.ink != null && view.getTextColors() == saved.ink ? saved : null;
+    }
+
+    public static ColorStateList presetText(TextView view) {
+        Saved saved = editedText(view);
+        return saved != null ? saved.nativeInk : view.getTextColors();
+    }
+
+    public static ColorStateList setPresetText(TextView view, ColorStateList colors) {
+        Saved saved = editedText(view);
+        if (saved != null) {
+            saved.nativeInk = colors;
+            return colors;
+        }
+        view.setTextColor(colors);
+        return view.getTextColors();
     }
 
     static int behind(View v, boolean includeSelf) {
