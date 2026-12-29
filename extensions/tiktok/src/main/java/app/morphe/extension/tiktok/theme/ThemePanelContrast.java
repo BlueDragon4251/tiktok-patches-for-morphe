@@ -433,22 +433,26 @@ final class ThemePanelContrast {
     // same ID also labels the author, so resolve it from the seek bar upwards.
     private View detailPlayer(View root) {
         View seek = root.findViewById(0x7f0a71f8); // xp8
-        if (!onscreen(seek) || part(seek, "video_seek_bar") == null) return null;
+        if (seek == null || part(seek, "video_seek_bar") == null) return null;
         View player = seek;
         for (int i = 0; i < 3 && player.getParent() instanceof ViewGroup; i++) {
             player = (View) player.getParent();
             if (player.getId() == 0x7f0a6dd0) break;
         }
-        if (player.getId() != 0x7f0a6dd0 || !onscreen(player)
-                || bounds.width() < root.getWidth() * .85f) return null;
-        View feed = player.findViewById(0x7f0a69fc); // w7z
-        View footer = player.findViewById(0x7f0a0dae); // ev_
+        if (player.getId() != 0x7f0a6dd0) return null;
+        View feed = detailSlot(player, 0x7f0a69fc); // w7z
+        View footer = detailSlot(player, 0x7f0a0dae); // ev_
+        if (feed == null || footer == null) return null;
+        // A retained player can still have a full visible rect under its sibling.
+        View profile = detailProfile(root, player);
+        if (profile != null) return profile;
+        if (!onscreen(seek) || !onscreen(player) || bounds.width() < root.getWidth() * .85f) return null;
         if (!(feed instanceof ViewGroup) || !onscreen(feed) || !onscreen(footer)) return null;
         View bottom = part(part(part(footer, "wvs"), "sn9"), "hdd");
         View strip = part(bottom, "ev1");
         View box = strip == null ? null : strip.findViewById(0x7f0a184c);
         View field = box == null ? null : box.findViewById(0x7f0a184e);
-        View top = player.findViewById(0x7f0a2f67); // l9l
+        View top = detailSlot(player, 0x7f0a2f67); // l9l
         View search = part(top, "q9k");
         View query = part(search, "q9m");
         if (!onscreen(query) && !onscreen(field)) return null;
@@ -476,6 +480,67 @@ final class ThemePanelContrast {
             }
         }
         return player;
+    }
+
+    // The measured player and public profile put their slots one or two
+    // levels below each page. Avoid searching the retained feed and profile grid.
+    private static View detailSlot(View page, int id) {
+        if (!(page instanceof ViewGroup)) return null;
+        ViewGroup group = (ViewGroup) page;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child.getId() == id) return child;
+            if (!(child instanceof ViewGroup)) continue;
+            ViewGroup wrap = (ViewGroup) child;
+            for (int j = 0; j < wrap.getChildCount(); j++) {
+                View slot = wrap.getChildAt(j);
+                if (slot.getId() == id) return slot;
+            }
+        }
+        return null;
+    }
+
+    private View detailProfile(View root, View player) {
+        if (!(player.getParent() instanceof ViewGroup)) return null;
+        ViewGroup pages = (ViewGroup) player.getParent();
+        boolean playerVisible = onscreen(player) && bounds.width() >= root.getWidth() * .85f;
+        for (int i = pages.getChildCount() - 1; i >= 0; i--) {
+            View profile = pages.getChildAt(i);
+            if (profile.getId() != 0x7f0a64fe || !onscreen(profile)
+                    || bounds.width() < root.getWidth() * .85f) continue;
+            if (playerVisible && (profile.getZ() < player.getZ() ||
+                    (profile.getZ() == player.getZ() && i < pages.indexOfChild(player)))) continue;
+            View bar = detailSlot(profile, 0x7f0a5249); // rs0
+            View body = detailSlot(profile, 0x7f0a1ab4); // hdd
+            if (!onscreen(bar) || !onscreen(body)) continue;
+            View refresh = detailSlot(body, 0x7f0a69fc);
+            View content = detailSlot(refresh, 0x7f0a64fe);
+            if (content == null) content = detailSlot(refresh, 0x7f0a6f4e); // alternate x7s
+            View identity = detailSlot(content, 0x7f0a6501);
+            if (identity == null || !ThemeNativeTargets.header(bar)) continue;
+            View status = detailSlot(profile, 0x7f0a7b2e);
+            if (onscreen(status)) plane(status, ThemeEngine.backgroundColor(root.getContext()) | Color.BLACK);
+            if (onscreen(identity)) {
+                detailName(identity.findViewById(0x7f0a6553), text); // vbq
+                detailName(identity.findViewById(0x7f0a651c), secondary); // va9
+            }
+            return profile;
+        }
+        return null;
+    }
+
+    private void detailName(View slot, int color) {
+        if (!onscreen(slot)) return;
+        if (slot instanceof TextView && !(slot instanceof EditText) && !(slot instanceof Button)) {
+            ink((TextView) slot, color);
+        } else if (slot instanceof ViewGroup) {
+            ViewGroup row = (ViewGroup) slot;
+            for (int i = 0; i < row.getChildCount(); i++) {
+                View label = row.getChildAt(i);
+                if (label instanceof TextView && "TuxTextView".equals(label.getClass().getSimpleName())
+                        && onscreen(label)) ink((TextView) label, color);
+            }
+        }
     }
 
     private void detailLabel(View view) {

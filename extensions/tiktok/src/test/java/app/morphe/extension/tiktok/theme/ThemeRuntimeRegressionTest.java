@@ -255,6 +255,72 @@ public class ThemeRuntimeRegressionTest {
     }
 
     @Test
+    public void foregroundPublicProfileWinsOverARetainedPlayerWithoutTouchingTheGrid() throws Exception {
+        Field cache = ThemePanelContrast.class.getDeclaredField("NAMES");
+        cache.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        android.util.SparseArray<String> names = (android.util.SparseArray<String>) cache.get(null);
+        int key = 0x7f0afec0;
+        names.put(key, "video_seek_bar");
+        names.put(key + 1, "q9k");
+        names.put(key + 2, "q9m");
+        try {
+            FrameLayout player = block(block(profile, 0x7f0a6dd0), View.NO_ID);
+            block(player, 0x7f0a69fc);
+            block(player, 0x7f0a0dae);
+            block(block(player, 0x7f0a71f8), key);
+            FrameLayout query = block(block(block(player, 0x7f0a2f67), key + 1), key + 2);
+            android.widget.TextView suggestion = contrastLabel(query, 0x7f0a922b);
+
+            FrameLayout page = block(profile, 0x7f0a64fe);
+            FrameLayout shell = block(page, View.NO_ID);
+            FrameLayout status = block(shell, 0x7f0a7b2e);
+            status.setBackgroundColor(Color.WHITE);
+            TuxNavBar header = new TuxNavBar(activity);
+            header.setId(0x7f0a5249);
+            header.setBackgroundColor(Color.WHITE);
+            shell.addView(header);
+            header.layout(0, 0, 350, 50);
+            FrameLayout content = block(header, 0x7f0a5268);
+            android.widget.ImageView back = contrastImage(content, View.NO_ID);
+            FrameLayout body = block(shell, 0x7f0a1ab4);
+            FrameLayout info = block(block(body, 0x7f0a69fc), 0x7f0a64fe);
+            FrameLayout identity = block(info, 0x7f0a6501);
+            TuxTextView label = new TuxTextView(activity);
+            label.setTextColor(Color.BLACK);
+            block(identity, 0x7f0a6553).addView(label);
+            label.layout(0, 0, 120, 40);
+            android.widget.TextView handle = contrastLabel(identity, 0x7f0a651c);
+            android.widget.ImageView avatar = contrastImage(identity, 0x7f0a0939);
+            android.widget.TextView grid = contrastLabel(block(info, 0x7f0a647f), 0x7f0a651c);
+
+            ThemePanelContrast.visible(decor);
+            assertEquals(Color.BLACK, suggestion.getCurrentTextColor());
+            assertEquals(ThemeEngine.backgroundColor(activity), ((ColorDrawable) header.getBackground()).getColor());
+            assertEquals(ThemeEngine.backgroundColor(activity), ((ColorDrawable) status.getBackground()).getColor());
+            assertNotNull(back.getColorFilter());
+            assertEquals(ThemeEngine.textColor(activity), label.getCurrentTextColor());
+            assertEquals(ThemeEngine.secondaryTextColor(activity), handle.getCurrentTextColor());
+            assertNull(avatar.getColorFilter());
+            assertEquals(Color.BLACK, grid.getCurrentTextColor());
+
+            // The profile remains attached while it slides out of the viewport.
+            page.layout(400, 0, 750, 300);
+            ThemePanelContrast.visible(decor);
+            assertEquals(Color.WHITE, suggestion.getCurrentTextColor());
+            ThemeStateStore.saveUserPreset(activity, "default");
+            ThemePanelContrast.visible(decor);
+            ThemeNativeTargets.header(header);
+            assertEquals(Color.WHITE, ((ColorDrawable) header.getBackground()).getColor());
+            assertNull(back.getColorFilter());
+            assertEquals(Color.BLACK, label.getCurrentTextColor());
+            assertEquals(Color.BLACK, handle.getCurrentTextColor());
+        } finally {
+            for (int i = 0; i < 3; i++) names.remove(key + i);
+        }
+    }
+
+    @Test
     public void detailInsetIsConfinedToTheNavigationGapAndNeverCoversTheIme() {
         assertEquals(135, ThemePanelContrast.detailBarHeight(2340, 2205, 135, false));
         assertEquals(0, ThemePanelContrast.detailBarHeight(2340, 2205, 135, true));
