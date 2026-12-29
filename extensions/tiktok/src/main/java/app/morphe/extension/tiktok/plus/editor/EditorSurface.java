@@ -133,11 +133,13 @@ public final class EditorSurface {
         return hits;
     }
 
-    // A full-size, anonymous overlay host can precede the actual content in hit order.
+    // A full-size overlay can precede the content in hit order. On the A56 the
+    // player uses a named, empty FrameLayout (cud) over the search and author labels.
     // Keep it as a fallback. Never prefer a sibling behind a painted or interactive path.
     private static boolean emptyCover(ArrayList<Hit> branch, Rect parent) {
         Hit first = branch.get(0);
-        if (appId(first.view) || first.bounds.width() < parent.width() * .9f
+        if (appId(first.view) && first.view.getClass() != android.widget.FrameLayout.class) return false;
+        if (first.bounds.width() < parent.width() * .9f
                 || first.bounds.height() < parent.height() * .9f) return false;
         for (Hit hit : branch) {
             View v = hit.view;

@@ -312,6 +312,28 @@ public class ThemeEditorTest {
         assertSame(host, EditorSurface.pick(activity, root, x, y).get(0).view);
     }
 
+    @Test public void namedEmptyPlayerLayerDoesNotInterceptSearchAndCreatorLabels() {
+        TextView creator = title(first);
+        creator.setId(0x7f0a5258);
+        creator.layout(10, 125, 310, 210);
+        FrameLayout layer = new FrameLayout(activity);
+        layer.setId(0x7f0a0421);
+        layer.setWillNotDraw(true);
+        first.addView(layer);
+        layer.layout(0, 0, first.getWidth(), first.getHeight());
+        int[] p = new int[2];
+        first.getLocationOnScreen(p);
+        int x = p[0] + 30;
+        assertSame(title, EditorSurface.pick(activity, root, x, p[1] + 30).get(0).view);
+        assertSame(creator, EditorSurface.pick(activity, root, x, p[1] + 160).get(0).view);
+        assertSame(layer, EditorSurface.pick(activity, root, x, p[1] + 220).get(0).view);
+        layer.setContentDescription("Player controls");
+        assertSame(layer, EditorSurface.pick(activity, root, x, p[1] + 30).get(0).view);
+        layer.setContentDescription(null);
+        layer.setBackgroundColor(Color.BLACK);
+        assertSame(layer, EditorSurface.pick(activity, root, x, p[1] + 30).get(0).view);
+    }
+
     @Test public void untrustedImportsAreBoundedAndAtomic() throws Exception {
         register(title, "#011122", "auto");
         String good = ThemeRule.encode(rules);
