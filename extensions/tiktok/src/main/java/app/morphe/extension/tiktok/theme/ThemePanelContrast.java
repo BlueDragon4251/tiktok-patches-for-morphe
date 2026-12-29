@@ -1185,7 +1185,7 @@ final class ThemePanelContrast {
         secondary = ThemeEngine.secondaryTextColor(context);
     }
 
-    private static String name(View view) {
+    static String name(View view) {
         int id = view.getId();
         if ((id >>> 24) != 0x7f) return "";
         String cached = NAMES.get(id);

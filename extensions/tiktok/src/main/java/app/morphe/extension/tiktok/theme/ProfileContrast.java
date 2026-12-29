@@ -502,8 +502,21 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
                 return;
             }
             for (int i = 0; i < group.getChildCount() && budget > 0; i++) profile(group.getChildAt(i), depth + 1);
-        } else if (view instanceof TextView && (id == 0x7f0a6462 || id == 0x7f0a0398)) {
-            label((TextView) view, text, false); // profile bio and links
+        } else if (view instanceof TextView) {
+            if (id == 0x7f0a6462 || id == 0x7f0a0398) {
+                label((TextView) view, text, false); // profile bio and links
+            } else if (scope.getId() == 0x7f0a64fe) {
+                if (id == 0x7f0a933b && view.getParent() instanceof ViewGroup
+                        && ((ViewGroup) view.getParent()).findViewById(0x7f0a1cdf) != null) {
+                    // The title of a story highlight sits beside its Compose cover.
+                    // tv_title is also used in unrelated cards.
+                    label((TextView) view, text, false);
+                } else if (id == 0x7f0a6487) { // v78: public bio
+                    label((TextView) view, text, false);
+                } else if ("vbl".equals(ThemePanelContrast.name(view))) {
+                    label((TextView) view, secondary, false);
+                }
+            }
         }
     }
 
