@@ -88,10 +88,13 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
         int changed = active ^ bits;
         active = bits;
         if (changed == 0) return;
-        if ((changed & bit("series")) != 0) cancelBatches();
+        boolean searchChanged = (changed & bit("search")) != 0;
+        boolean seriesChanged = (changed & bit("series")) != 0;
+        if (seriesChanged) cancelBatches();
         MAIN.post(() -> {
             if ((changed & (bit("share") | bit("guard"))) != 0) SocialTools.disable();
-            if ((changed & (bit("search") | bit("series"))) != 0) VideoTools.clear(null);
+            if (seriesChanged) nextScan = 0;
+            if (searchChanged || seriesChanged) VideoTools.settingsChanged(searchChanged, seriesChanged);
             if (!enabled("reupload")) Reuploads.disable();
             if (!enabled("comments")) CommentTracker.disable();
             if (!enabled("editor")) ThemeEditor.disable();

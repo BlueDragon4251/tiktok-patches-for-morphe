@@ -6,6 +6,7 @@ import android.view.View;
 import android.widget.FrameLayout;
 import app.morphe.extension.tiktok.plus.video.VideoTools;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -13,6 +14,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowLooper;
+import org.robolectric.util.ReflectionHelpers;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
@@ -84,6 +86,35 @@ public final class BlueToolsTest {
                 new Object() { final Post aweme = null; }, null));
         assertEquals(4, VideoTools.relatedParts());
         setVideoTools(false, false);
+    }
+
+    @Test public void togglingSearchPreservesLoadedParts() {
+        setVideoTools(false, true);
+        VideoTools.onVideo(new Post(1));
+        VideoTools.onBatch(Arrays.asList(new Post(2), new Post(3)));
+        setVideoTools(true, true);
+        assertEquals(1, VideoTools.partNumber());
+        assertEquals(2, VideoTools.relatedParts());
+        setVideoTools(false, true);
+        assertEquals(2, VideoTools.relatedParts());
+        setVideoTools(false, false);
+    }
+
+    @Test public void togglingPartFinderKeepsCaptionRequestsAndReplayAlive() {
+        setVideoTools(true, false);
+        Post current = new Post(7);
+        VideoTools.onVideo(current);
+        AtomicInteger session = ReflectionHelpers.getStaticField(VideoTools.class, "SESSION");
+        int request = session.get();
+        setVideoTools(true, true);
+        VideoTools.onVideo(current);
+        assertEquals(7, VideoTools.partNumber());
+        assertEquals(request, session.get());
+        setVideoTools(true, false);
+        assertEquals(0, VideoTools.partNumber());
+        assertEquals(request, session.get());
+        setVideoTools(false, false);
+        assertNotEquals(request, session.get());
     }
 
     @Test public void multipleCallsKeepOneMovableShortcutAndHideRestoresTheRoot() {

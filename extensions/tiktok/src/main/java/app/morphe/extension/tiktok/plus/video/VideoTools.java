@@ -93,6 +93,23 @@ public final class VideoTools {
 
     public static int relatedParts() { return SERIES.find(selected).size(); }
 
+    public static void settingsChanged(boolean searchChanged, boolean seriesChanged) {
+        if (!BlueTools.enabled("search") && !BlueTools.enabled("series")) {
+            clear(null);
+            return;
+        }
+        if (searchChanged) {
+            cancel();
+            transcript = null;
+        }
+        if (seriesChanged) {
+            SERIES.clear();
+            selected = null;
+            // Force the next panel sync to index this same post, keeping its caption session.
+            if (BlueTools.enabled("series")) current.clear();
+        }
+    }
+
     public static void clear(Context ignored) {
         disable();
         SERIES.clear();
