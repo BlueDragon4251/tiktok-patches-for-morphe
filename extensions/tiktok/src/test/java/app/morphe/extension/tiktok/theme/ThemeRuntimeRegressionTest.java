@@ -974,18 +974,22 @@ public class ThemeRuntimeRegressionTest {
         String[] entries = {"yau","ybb","yay","yax","iud","y66","hd5","nsj","xv6","ipe","if1","hkb"};
         for (int i = 0; i < entries.length; i++) names.put(key + i, entries[i]);
         try {
+            FrameLayout cached = block(profile, ThemeNavigation.CONTENT);
+            android.widget.TextView stale = contrastLabel(cached, 0x7f0a5257);
+            cached.setVisibility(View.GONE);
             FrameLayout scrim = block(profile, key + 11);
             scrim.setBackgroundColor(Color.BLACK);
             FrameLayout sheet = block(block(scrim, key + 10), key);
             FrameLayout bar = block(sheet, key + 1);
-            FrameLayout header = block(bar, ThemeNavigation.CONTENT);
+            FrameLayout header = block(block(bar, View.NO_ID), ThemeNavigation.CONTENT);
             FrameLayout slot = block(header, 0x7f0a5259);
             block(slot, View.NO_ID).setVisibility(View.GONE);
             android.widget.TextView heading = contrastLabel(slot, 0x7f0a5257);
             heading.setText("Teilen bei");
             heading.setBackgroundColor(Color.WHITE);
             Drawable originalTitle = heading.getBackground();
-            FrameLayout content = block(block(block(sheet, key + 2), key + 3), key + 4);
+            FrameLayout inner = block(block(sheet, key + 2), key + 3);
+            FrameLayout content = block(block(inner, View.NO_ID), key + 4);
             FrameLayout carousel = block(block(content, key + 5), 0x7f0a14fa);
             android.widget.ImageView logo = contrastImage(carousel, 0x7f0a746f);
             android.widget.TextView section = contrastLabel(content, key + 8);
@@ -996,6 +1000,7 @@ public class ThemeRuntimeRegressionTest {
             gap.setBackgroundColor(Color.WHITE);
             ThemePanelContrast.recognizeDialog(profile);
             // The skeleton must be dark before the recipient adapter attaches.
+            assertEquals(Color.BLACK, stale.getCurrentTextColor());
             assertTrue(ThemePanelContrast.ownsPlane(content));
             assertEquals(ThemeEngine.textColor(activity), heading.getCurrentTextColor());
             heading.measure(View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY),
@@ -1059,6 +1064,16 @@ public class ThemeRuntimeRegressionTest {
             assertEquals(Color.CYAN, send.getBackgroundTintList().getDefaultColor());
             assertEquals(Color.WHITE, ((ColorDrawable) list.getBackground()).getColor());
             assertNull(row.getBackgroundTintList());
+            profile.removeView(cached);
+            inner.removeAllViews();
+            heading.setText("Unrelated");
+            ThemePanelContrast.recognizeDialog(profile);
+            assertEquals(Color.BLACK, heading.getCurrentTextColor());
+            heading.setText("Teilen bei");
+            ThemePanelContrast.recognizeDialog(profile);
+            assertEquals(ThemeEngine.textColor(activity), heading.getCurrentTextColor());
+            ThemePanelContrast.restore(profile);
+            assertSame(originalTitle, heading.getBackground());
         } finally {
             for (int i = 0; i < entries.length; i++) names.remove(key + i);
         }

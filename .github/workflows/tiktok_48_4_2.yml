@@ -1,5 +1,7 @@
 name: TikTok 48.4.2 acceptance
 on:
+  push:
+    branches: ['fix/tiktok-profile-search']
   workflow_dispatch:
 
 permissions:
@@ -29,7 +31,7 @@ jobs:
       - name: Build and test extensions and patch bundle
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: ./gradlew :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:tiktok:testDebugUnitTest --no-daemon --continue
+        run: ./gradlew -Pversion=1.4.1-dev.4842${{ github.run_number }} :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:tiktok:testDebugUnitTest --no-daemon --continue
       - name: Select the runtime bundle
         shell: bash
         run: |

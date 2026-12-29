@@ -890,6 +890,29 @@ final class ThemePanelContrast {
     // Both the account picker and the dialog after saving a video use this
     // shell. Identify the content before changing any part of the window.
     private static boolean nativeSheet(View window) {
+        // A window can contain several TuxNavBars, including hidden ones. Start
+        // at the actual app carousel and resolve its own enclosing sheet.
+        View carousel = window.findViewById(0x7f0a14fa);
+        if (carousel instanceof ViewGroup && carousel.isShown()
+                && downloadShare(window, (ViewGroup) carousel)) return true;
+        // The post-save dialog can initially contain just the toolbar. On
+        // this path use only the fixed system title in its dedicated slot.
+        View title = window.findViewById(0x7f0a5257);
+        if (title instanceof TextView && !(title instanceof EditText) && title.isShown()) {
+            View bar = above(title, "ybb");
+            if (bar instanceof ViewGroup && bar.findViewById(ThemeNavigation.CONTENT) != null
+                    && ("Teilen bei".contentEquals(((TextView) title).getText())
+                    || "Share to".contentEquals(((TextView) title).getText()))) {
+                if ("default".equals(ThemeStateStore.currentPreset(window.getContext()))) return true;
+                ThemePanelContrast panel = new ThemePanelContrast(window.getContext());
+                panel.sheetBacking(window, bar);
+                panel.downloadHeading((ViewGroup) bar, (TextView) title);
+                run(window, Area.SHARE);
+                panel.systemBars(window);
+                observeDownload(window);
+                return true;
+            }
+        }
         View header = window.findViewById(ThemeNavigation.CONTENT);
         if (header == null) return false;
         View sheet = header;
@@ -898,9 +921,6 @@ final class ThemePanelContrast {
             sheet = (View) sheet.getParent();
         }
         if (!(sheet instanceof ViewGroup) || !"yau".equals(name(sheet))) return false;
-        View scroll = directChild(sheet, "yay");
-        View content = directChild(directChild(scroll, "yax"), "iud");
-        if (content != null && downloadShare(window, sheet, header, content)) return true;
         View body = named(sheet, "yax");
         View row = body == null ? null : named(body, "ntz");
         if (row == null || named(row, "e33") == null || !(named(row, "pcf") instanceof TextView)
@@ -944,37 +964,52 @@ final class ThemePanelContrast {
     }
 
     // 48.4.2: an app carousel and a separate recipient list below it.
-    // Never use the translated heading or a recipient's name as a discriminator.
-    private static boolean downloadShare(View window, View sheet, View header, View content) {
-        View bar = directChild(sheet, "ybb");
-        View apps = directChild(content, "y66");
-        View carousel = apps == null ? null : apps.findViewById(0x7f0a14fa); // gar
-        View recipients = directChild(content, "hd5");
-        if (!(bar instanceof ViewGroup) || bar.findViewById(ThemeNavigation.CONTENT) != header
-                || !(header.findViewById(0x7f0a5257) instanceof TextView)
-                || !(carousel instanceof ViewGroup) || (!(recipients instanceof ViewGroup)
-                && !(directChild(content, "xv6") instanceof TextView && directChild(content, "ipe") != null))
-                || !sheet.isShown()) return false;
-        if ("default".equals(ThemeStateStore.currentPreset(window.getContext()))) return true;
+    private static void observeDownload(View window) {
         Saved state = CHANGES.get(window);
         if (state == null) state = save(window);
-        if (!state.downloadSheet) {
-            state.downloadSheet = true;
-            CommentSurface.watch(window);
+        if (state.downloadSheet) return;
+        state.downloadSheet = true;
+        CommentSurface.watch(window);
+    }
+
+    private static View above(View view, String id) {
+        for (int i = 0; i < 10 && view != null && view.getParent() instanceof View; i++) {
+            view = (View) view.getParent();
+            if (id.equals(name(view))) return view;
         }
+        return null;
+    }
+
+    private static View part(View group, String name) {
+        if (group == null) return null;
+        View direct = directChild(group, name);
+        return direct != null ? direct : named(group, name);
+    }
+
+    private static boolean downloadShare(View window, ViewGroup carousel) {
+        View apps = above(carousel, "y66");
+        View content = above(apps, "iud");
+        View sheet = above(content, "yau");
+        View bar = part(sheet, "ybb");
+        if (!(bar instanceof ViewGroup) || !bar.isShown()) return false;
+        View heading = bar.findViewById(0x7f0a5257);
+        View recipients = part(content, "hd5");
+        View title = part(content, "xv6");
+        View gap = part(content, "ipe");
+        if (!(heading instanceof TextView) || (!(recipients instanceof ViewGroup)
+                && !(title instanceof TextView && gap != null))) return false;
+        if ("default".equals(ThemeStateStore.currentPreset(window.getContext()))) return true;
+        observeDownload(window);
         ThemePanelContrast panel = new ThemePanelContrast(window.getContext());
-        panel.sheetBacking(window, header);
-        panel.downloadHeading((ViewGroup) bar, (TextView) header.findViewById(0x7f0a5257));
+        panel.sheetBacking(window, bar);
+        panel.downloadHeading((ViewGroup) bar, (TextView) heading);
         panel.backTo(content, sheet);
         panel.plane(apps);
         panel.plane(carousel);
-        ViewGroup icons = (ViewGroup) carousel;
-        for (int i = 0; i < icons.getChildCount(); i++) {
-            panel.caption(icons.getChildAt(i), 0x7f0a7470, panel.text); // y6a, leave y69 intact
+        for (int i = 0; i < carousel.getChildCount(); i++) {
+            panel.caption(carousel.getChildAt(i), 0x7f0a7470, panel.text); // y6a, leave y69 intact
         }
-        View gap = directChild(content, "ipe");
         if (gap != null) panel.plane(gap);
-        View title = directChild(content, "xv6");
         if (title instanceof TextView) {
             panel.plane(title);
             panel.ink((TextView) title, panel.text);
@@ -987,7 +1022,9 @@ final class ThemePanelContrast {
 
     private void downloadHeading(ViewGroup bar, TextView label) {
         if (label instanceof EditText) return;
-        plane(label, Color.TRANSPARENT);
+        for (View part = label; part != bar && part.getParent() instanceof View; part = (View) part.getParent()) {
+            if (part == label || part.getBackground() != null) plane(part, Color.TRANSPARENT);
+        }
         ink(label, text);
         Saved state = CHANGES.get(bar);
         if (state == null) state = save(bar);
@@ -1015,10 +1052,8 @@ final class ThemePanelContrast {
         @Override public void draw(android.graphics.Canvas canvas) {
             TextView title = label.get();
             if (title == null || !title.isShown() || getBounds().isEmpty()) return;
-            android.text.Layout layout = title.getLayout();
-            if (layout == null || layout.getLineCount() != 1 || layout.getEllipsisCount(0) != 0) return;
-            CharSequence caption = layout.getText();
-            if (caption.length() == 0) return;
+            CharSequence caption = title.getText();
+            if (caption == null || caption.length() == 0) return;
             ink.set(title.getPaint());
             ink.setColor(fg);
             ink.setShader(null);
@@ -1028,8 +1063,11 @@ final class ThemePanelContrast {
             android.graphics.Rect b = getBounds();
             float baseline = b.exactCenterY() - (ink.ascent() + ink.descent()) * .5f;
             // Only cover the centred title. Keep rounded corners and side controls.
-            int half = Math.min(b.width() / 2, (title.getWidth() + 1) / 2 + 2);
-            if (half <= 2 || ink.measureText(caption, 0, caption.length()) > half * 2) return;
+            float width = ink.measureText(caption, 0, caption.length());
+            int half = Math.min(b.width() / 2,
+                    Math.max((title.getWidth() + 1) / 2, (int) Math.ceil(width / 2)) + 4);
+            if (half <= 4) return;
+            if (width > half * 2) ink.setTextScaleX(ink.getTextScaleX() * half * 2 / width);
             int save = canvas.save();
             canvas.clipRect(b.centerX() - half, 0, b.centerX() + half, b.height());
             canvas.drawColor(bg);
@@ -1344,6 +1382,16 @@ final class ThemePanelContrast {
         if (view instanceof EditText) {
             if (area == Area.SEARCH && id.equals("k4b")) editor((EditText) view);
             return;
+        }
+        // Some post-save dialogs are first recognized through the generic
+        // share path. The anonymous TuxNavBar would otherwise stop traversal.
+        if (area == Area.SHARE && view instanceof ViewGroup && id.equals("ybb")) {
+            View title = view.findViewById(0x7f0a5257);
+            if (title instanceof TextView && view.findViewById(ThemeNavigation.CONTENT) != null) {
+                tintBacking(view, surface | Color.BLACK);
+                downloadHeading((ViewGroup) view, (TextView) title);
+                return;
+            }
         }
         if (cls.equals("TuxNavBar")) {
             ThemeNativeTargets.header(view);
