@@ -305,7 +305,8 @@ final class ThemePanelContrast {
             ThemePanelContrast panel = new ThemePanelContrast(root.getContext());
             // Search can reset the same navigation inset even if Friends is off screen.
             panel.bottomInset(root);
-            panel.detailInset(root, panel.detailPlayer(root));
+            View front = ProfileContrast.frontProfile(root);
+            panel.detailInset(root, front != null ? front : panel.detailPlayer(root));
             View profileBar = root.findViewById(ThemeNavigation.PROFILE_HEADER);
             if (panel.onscreen(profileBar) && root.hasWindowFocus()) panel.systemBars(root);
             // The chat and search overlays are siblings of the pager. Other pages can

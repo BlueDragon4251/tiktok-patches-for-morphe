@@ -38,7 +38,8 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
     private ViewGroup scope;
     private ViewGroup outerPager;
     private int pagerX;
-    private boolean dirty = true;
+    private boolean dirty = true, detail;
+    private long nextDetail;
     private long nextCheck, nextPalette;
     private int budget;
     private String preset;
@@ -143,7 +144,20 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         }
         if (scope != null && (!scope.isShown() || scope.getRootView() != window
                 || scope.getAlpha() == 0f || !scope.getGlobalVisibleRect(visible))) restore();
-        if (outerPager != null) {
+        // A public profile opened from search is not a page of outerPager.
+        // Look at the topmost branches before the cached feed or the owner's tab.
+        if (!editing && (layoutChanged || now >= nextDetail)) {
+            budget = 180;
+            ViewGroup page = findDetail(window, 0);
+            nextDetail = now + 280;
+            if (page != null && page != scope) {
+                restore();
+                scope = page;
+                layoutChanged = true;
+            } else if (page == null && detail) restore();
+            detail = page != null;
+        }
+        if (!detail && outerPager != null) {
             ViewGroup page = swipeProfile(outerPager);
             if (page != null && page != scope) {
                 restore();
@@ -175,16 +189,16 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         budget = 640;
         if (editing) edit(scope, 0, false);
         else if (scope.getId() == 0x7f0a64fe) {
-            ViewGroup content = publicContent(scope);
+            ViewGroup content = detail ? detailContent(scope) : publicContent(scope);
             if (content == null) {
                 restore();
                 return;
             }
             // The profile reached by swiping from a video has its own TUX header.
             // Reuse the native header owner for both planes, icons and default restoration.
-            View status = direct(scope, 0x7f0a7b2e); // zey
-            if (status != null) background(status, page);
-            ThemeNativeTargets.header(direct(scope, 0x7f0a5249));
+            View status = detail ? slot(scope, 0x7f0a7b2e) : direct(scope, 0x7f0a7b2e);
+            if (status != null && !ThemePanelContrast.ownsPlane(status)) background(status, page);
+            ThemeNativeTargets.header(detail ? slot(scope, 0x7f0a5249) : direct(scope, 0x7f0a5249));
             actions.clear();
             profile(content, 0);
             // Recheck the final fill once after a layout. A static page may
@@ -207,6 +221,7 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         }
         saved.clear();
         scope = null;
+        detail = false;
         preset = null;
         dirty = true;
     }
@@ -215,6 +230,75 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         for (int i = 0; i < group.getChildCount(); i++) {
             View v = group.getChildAt(i);
             if (v.getId() == id) return v;
+        }
+        return null;
+    }
+
+    // Called by the inset owner. Do not rely on the previous player's seek
+    // controls: they can be detached or refer to a cached, hidden instance.
+    static View frontProfile(View root) {
+        WeakReference<ProfileContrast> ref = WINDOWS.get(root);
+        ProfileContrast observer = ref == null ? null : ref.get();
+        if (observer == null || observer.editing) return null;
+        try {
+            if (observer.dirty || SystemClock.uptimeMillis() >= observer.nextCheck) observer.refresh();
+            return observer.detail && observer.frontmost(observer.scope) ? observer.scope : null;
+        } catch (RuntimeException | LinkageError unavailable) { return null; }
+    }
+
+    private boolean frontmost(ViewGroup group) {
+        if (group == null || group.getRootView() != window || !group.isShown() || group.getAlpha() == 0
+                || !group.getGlobalVisibleRect(visible) || visible.width() < window.getWidth() * .85f
+                || !(group.getParent() instanceof ViewGroup)) return false;
+        ViewGroup parent = (ViewGroup) group.getParent();
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View v = parent.getChildAt(i);
+            if (v == group || v.getId() != 0x7f0a6dd0 || !v.isShown() || v.getAlpha() == 0
+                    || !v.getGlobalVisibleRect(visible) || visible.width() < window.getWidth() * .85f) continue;
+            if (v.getZ() > group.getZ() || (v.getZ() == group.getZ() && i > parent.indexOfChild(group)))
+                return false;
+        }
+        return true;
+    }
+
+    private static View slot(ViewGroup page, int id) {
+        View match = direct(page, id);
+        if (match != null) return match;
+        for (int i = 0; i < page.getChildCount(); i++) {
+            View child = page.getChildAt(i);
+            if (!(child instanceof ViewGroup) || child.getVisibility() != View.VISIBLE) continue;
+            match = direct((ViewGroup) child, id);
+            if (match != null) return match;
+        }
+        return null;
+    }
+
+    private static ViewGroup detailContent(ViewGroup page) {
+        // v_f > [one wrapper] > e_i, zev, rs0 and hdd. The same hdd and
+        // w7z IDs occur in the comment panel and in the video player.
+        if (slot(page, 0x7f0a0a1a) == null || slot(page, 0x7f0a7b2e) == null
+                || !ThemeNavigation.isHeader(slot(page, 0x7f0a5249))) return null;
+        View body = slot(page, 0x7f0a1ab4);
+        if (!(body instanceof ViewGroup) || !body.isShown()) return null;
+        View refresh = slot((ViewGroup) body, 0x7f0a69fc);
+        if (!(refresh instanceof ViewGroup)) return null;
+        View content = slot((ViewGroup) refresh, 0x7f0a6f4e);
+        if (content == null) content = slot((ViewGroup) refresh, 0x7f0a64fe);
+        return content instanceof ViewGroup && slot((ViewGroup) content, 0x7f0a6501) != null
+                ? (ViewGroup) content : null;
+    }
+
+    private ViewGroup findDetail(View view, int depth) {
+        if (budget-- <= 0 || depth > 40 || !(view instanceof ViewGroup)
+                || view.getVisibility() != View.VISIBLE || view.getAlpha() == 0 || view instanceof WebView) return null;
+        ViewGroup group = (ViewGroup) view;
+        int id = group.getId();
+        if (id == 0x7f0a64fe && frontmost(group) && detailContent(group) != null) return group;
+        // Never walk feed cells, grid pages, chat or the comments list.
+        if (id == 0x7f0a69fc || id == 0x7f0a647f || id == 0x7f0a1523 || id == 0x7f0a2d2e) return null;
+        for (int i = group.getChildCount() - 1; i >= 0 && budget > 0; i--) {
+            ViewGroup result = findDetail(group.getChildAt(i), depth + 1);
+            if (result != null) return result;
         }
         return null;
     }
@@ -438,6 +522,8 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
                 || view instanceof WebView || view instanceof EditText) return;
         int id = view.getId();
         if (id == 0x7f0a0939 || id == 0x7f0a095c) return; // avatar
+        if (detail && (id == 0x7f0a647f || id == 0x7f0a98e0
+                || "AvatarComponentView".equals(view.getClass().getSimpleName()))) return;
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             if (scope.getId() == 0x7f0a64fe) {
@@ -513,7 +599,7 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
                     label((TextView) view, text, false);
                 } else if (id == 0x7f0a6487) { // v78: public bio
                     label((TextView) view, text, false);
-                } else if ("vbl".equals(ThemePanelContrast.name(view))) {
+                } else if ((detail && id == 0x7f0a654e) || "vbl".equals(ThemePanelContrast.name(view))) {
                     label((TextView) view, secondary, false);
                 }
             }
