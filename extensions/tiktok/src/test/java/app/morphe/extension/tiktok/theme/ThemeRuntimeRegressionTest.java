@@ -412,6 +412,78 @@ public class ThemeRuntimeRegressionTest {
         return column;
     }
 
+    private FrameLayout voiceBubble(FrameLayout parent) {
+        FrameLayout bubble = new FrameLayout(activity) {
+            @Override public boolean isHardwareAccelerated() { return true; }
+        };
+        bubble.setId(0x7f0a1818); // gwb
+        parent.addView(bubble);
+        bubble.layout(0, 0, 300, 120);
+        FrameLayout player = block(bubble, 0x7f0a1817);
+        player.setBackgroundColor(Color.WHITE);
+        FrameLayout row = block(player, 0x7f0a181b);
+        contrastImage(block(row, 0x7f0a1819), 0x7f0a0f50);
+        block(row, 0x7f0a9c92);
+        contrastLabel(row, 0x7f0a8ccd);
+        contrastLabel(bubble, 0x7f0a181c).setBackgroundColor(Color.WHITE);
+        return bubble;
+    }
+
+    @Test
+    public void voiceBubbleMapsPlayerAndTranscriptTogetherUntilRecycledOrClosed() {
+        FrameLayout column = visibleCommentList();
+        FrameLayout comment = block(column, 0x7f0a1abb);
+        FrameLayout attachment = block(comment, 0x7f0a1866);
+        FrameLayout bubble = voiceBubble(comment);
+        android.widget.TextView time = bubble.findViewById(0x7f0a8ccd);
+        android.widget.TextView transcript = bubble.findViewById(0x7f0a181c);
+        android.widget.ImageView play = bubble.findViewById(0x7f0a0f50);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(View.LAYER_TYPE_HARDWARE, bubble.getLayerType());
+        assertEquals(View.LAYER_TYPE_NONE, comment.getLayerType());
+        assertEquals(View.LAYER_TYPE_NONE, attachment.getLayerType());
+        assertEquals(Color.BLACK, time.getCurrentTextColor());
+        assertEquals(Color.BLACK, transcript.getCurrentTextColor());
+        assertNull(play.getColorFilter());
+        time.setTextColor(Color.WHITE); // native dark bubble after a rebind
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(View.LAYER_TYPE_NONE, bubble.getLayerType());
+        time.setTextColor(Color.BLACK);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(View.LAYER_TYPE_HARDWARE, bubble.getLayerType());
+        comment.removeView(bubble);
+        assertEquals(View.LAYER_TYPE_NONE, bubble.getLayerType());
+        FrameLayout next = voiceBubble(comment);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(View.LAYER_TYPE_HARDWARE, next.getLayerType());
+        ((View) column.getParent()).setVisibility(View.GONE);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(View.LAYER_TYPE_NONE, next.getLayerType());
+    }
+
+    @Test
+    public void voiceBubbleSkipsRecorderMissingWaveAndForeignLayersAndRestoresOnDefault() {
+        FrameLayout column = visibleCommentList();
+        FrameLayout comment = block(column, 0x7f0a1abb);
+        FrameLayout recorder = voiceBubble(block(column, 0x7f0a2a01));
+        FrameLayout missingWave = voiceBubble(comment);
+        missingWave.findViewById(0x7f0a9c92).setId(View.NO_ID);
+        FrameLayout hardware = voiceBubble(comment);
+        hardware.setLayerType(View.LAYER_TYPE_HARDWARE, new android.graphics.Paint());
+        FrameLayout software = voiceBubble(comment);
+        software.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        FrameLayout owned = voiceBubble(comment);
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(View.LAYER_TYPE_NONE, recorder.getLayerType());
+        assertEquals(View.LAYER_TYPE_NONE, missingWave.getLayerType());
+        assertEquals(View.LAYER_TYPE_HARDWARE, owned.getLayerType());
+        ThemeStateStore.saveUserPreset(activity, "default");
+        decor.getViewTreeObserver().dispatchOnPreDraw();
+        assertEquals(View.LAYER_TYPE_NONE, owned.getLayerType());
+        assertEquals(View.LAYER_TYPE_HARDWARE, hardware.getLayerType());
+        assertEquals(View.LAYER_TYPE_SOFTWARE, software.getLayerType());
+    }
+
     private android.widget.EditText commentInput(FrameLayout parent) {
         android.widget.EditText field = new android.widget.EditText(activity);
         field.setId(0x7f0a184e);

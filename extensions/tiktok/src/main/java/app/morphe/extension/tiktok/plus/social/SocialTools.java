@@ -246,7 +246,9 @@ public final class SocialTools {
             View front = null;
             if (comments != null) {
                 budget = 180;
-                front = frontCommentSheet(find(root, "x36"), 0);
+                // A separate detail window may have no x36 at all, or the
+                // first such host may be the retained feed behind the player.
+                front = frontCommentSheet(root, 0);
                 if (front != null) comments = front;
             }
             if (visible(comments)) {
@@ -257,11 +259,17 @@ public final class SocialTools {
                 View pager = find(column, "h0g");
                 View title = find(find(column, "h0e"), "yl4");
                 if (!visible(title)) title = find(column, "tab_layout");
-                // A search player can keep the collapsed composer in its own
-                // footer. Use the verified sheet's pager as the lower boundary
-                // then, without treating any button in the list as a send action.
-                if ((hasInput || front != null) && visible(title) && visible(pager)) {
-                    badge(hasInput ? input : pager, GuardBadge.IDENTITY, options.alias, owner, title);
+                // The A56 counter lives in its own full-width yl5 row. The
+                // search footer can remain outside the sheet or be clipped.
+                // Keep identity placement independent of the send-action scan.
+                if (visible(title) && visible(pager)) {
+                    View row = title.getParent() instanceof View ? (View) title.getParent() : null;
+                    boolean counter = hasId(title, "yl4") && row != null && hasId(row, "yl5")
+                            && row.getParent() instanceof View && hasId((View) row.getParent(), "h0d");
+                    if (counter || hasInput || front != null) {
+                        View anchor = counter ? row : (hasInput ? input : pager);
+                        badge(anchor, GuardBadge.IDENTITY, options.alias, owner, title);
+                    }
                 }
                 if (hasInput && options.comment) {
                     budget = 65;
@@ -280,8 +288,10 @@ public final class SocialTools {
         // first ku8 in the decor can belong to a hidden or stale feed sheet.
         // Only inspect these hosts and their direct overlay branches.
         private View frontCommentSheet(View host, int depth) {
-            if (--budget < 0 || depth > 12 || !(host instanceof ViewGroup)
+            if (--budget < 0 || depth > 16 || !(host instanceof ViewGroup)
                     || host.getVisibility() != View.VISIBLE || host.getAlpha() <= .1f) return null;
+            if (host instanceof android.webkit.WebView || host.getId() == 0x7f0a1523
+                    || host.getId() == 0x7f0a9cf2 || host.getId() == 0x7f0a4c3e) return null;
             ViewGroup group = (ViewGroup) host;
             if (hasId(group, "ku8")) {
                 // The inner list repeats ku8 / qb_ but has no pager of its own.

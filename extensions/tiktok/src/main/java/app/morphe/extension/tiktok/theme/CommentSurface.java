@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
@@ -18,6 +19,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -26,6 +28,9 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
         ViewTreeObserver.OnGlobalLayoutListener, ViewTreeObserver.OnWindowFocusChangeListener, View.OnAttachStateChangeListener {
     private static final Map<View, WeakReference<CommentSurface>> WINDOWS = new WeakHashMap<>();
     private final Map<View, Saved> saved = new WeakHashMap<>();
+    // Only layers we acquired from NONE. Each visible voice row renews its entry on draw.
+    private final Map<View, Boolean> voices = new WeakHashMap<>();
+    private Paint voicePaint;
     private final Rect visible = new Rect();
     private final View window;
     private ViewTreeObserver observer;
@@ -54,6 +59,7 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
     }
 
     @Override public void onViewAttachedToWindow(View view) {
+        if (view != window) return;
         ViewTreeObserver current = view.getViewTreeObserver();
         if (observer == current || !current.isAlive()) return;
         observer = current;
@@ -65,6 +71,10 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
     }
 
     @Override public void onViewDetachedFromWindow(View view) {
+        if (view != window) {
+            if (voices.remove(view) != null) releaseVoice(view);
+            return;
+        }
         if (observer != null && observer.isAlive()) {
             observer.removeOnPreDrawListener(this);
             observer.removeOnGlobalLayoutListener(this);
@@ -146,15 +156,21 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
             preset = selected;
             nextPalette = now + 500;
             surface = ThemeEngine.surfaceColor(context) | 0xff000000;
-            input = ThemeEngine.backgroundColor(context) | 0xff000000;
+            int background = ThemeEngine.backgroundColor(context) | 0xff000000;
             secondary = ThemeEngine.secondaryTextColor(context);
             int color = ThemeEngine.textColor(context);
+            if (voicePaint != null && (background != input || color != text)) {
+                sweepVoices(true);
+                voicePaint = null;
+            }
+            input = background;
             if (icon == null || color != text) icon = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
             text = color;
         }
         if (sheet != null) {
             budget = 900;
             visit(sheet, 0);
+            sweepVoices(false);
         }
         if (composer != null) {
             budget = 160;
@@ -163,6 +179,8 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
     }
 
     private void restore() {
+        sweepVoices(true);
+        voicePaint = null;
         for (Map.Entry<View, Saved> entry : saved.entrySet()) {
             View view = entry.getKey();
             if (view == null) continue;
@@ -334,11 +352,61 @@ final class CommentSurface implements ViewTreeObserver.OnPreDrawListener,
         return null;
     }
 
+    // The recorder reuses gwe and its waveform. Only the comment's own gwb contains
+    // the playback bubble and transcript together. Map their native ink once.
+    private void voice(ViewGroup group) {
+        if (!(group.getParent() instanceof ViewGroup)
+                || ((ViewGroup) group.getParent()).getId() != 0x7f0a1abb // hdk
+                || !group.isHardwareAccelerated() || !visibleHere(group)) return;
+        ViewGroup player = direct(group, 0x7f0a1817); // gwa
+        ViewGroup row = player == null ? null : direct(player, 0x7f0a181b); // gwe
+        if (row == null) return;
+        View wave = row.findViewById(0x7f0a9c92); // wave_view_audio_preview
+        View time = row.findViewById(0x7f0a8ccd); // tv_audio_playback_time
+        if (wave == null || wave.getParent() != row || !(time instanceof TextView)
+                || time.getParent() != row || !time.isShown()) return;
+        // A light timestamp indicates that TikTok already uses a dark player.
+        int ink = ((TextView) time).getCurrentTextColor();
+        if (Color.alpha(ink) == 0 || Color.luminance(ink) >= .45f) return;
+        int type = group.getLayerType();
+        if (type == View.LAYER_TYPE_NONE) {
+            if (voicePaint == null) {
+                if (!ThemeEngine.isDarkUi(group.getContext())) return;
+                voicePaint = SparkPanel.palette(input, text);
+            }
+            group.setLayerType(View.LAYER_TYPE_HARDWARE, voicePaint);
+            if (!voices.containsKey(group)) group.addOnAttachStateChangeListener(this);
+        } else if (type != View.LAYER_TYPE_HARDWARE || !voices.containsKey(group)) return;
+        voices.put(group, Boolean.TRUE);
+    }
+
+    private void releaseVoice(View group) {
+        group.removeOnAttachStateChangeListener(this);
+        if (group.getLayerType() == View.LAYER_TYPE_HARDWARE) group.setLayerType(View.LAYER_TYPE_NONE, null);
+    }
+
+    private void sweepVoices(boolean all) {
+        if (voices.isEmpty()) return;
+        Iterator<Map.Entry<View, Boolean>> it = voices.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<View, Boolean> entry = it.next();
+            if (!all && entry.getValue()) entry.setValue(Boolean.FALSE);
+            else {
+                View group = entry.getKey();
+                it.remove();
+                if (group != null) releaseVoice(group);
+            }
+        }
+    }
+
     private void visit(View view, int depth) {
         if (view == composer || budget-- <= 0 || depth > 32 || view.getVisibility() != View.VISIBLE
                 || view.getAlpha() == 0f || view instanceof WebView) return;
         int id = view.getId();
         switch (id) {
+            case 0x7f0a1818: // gwb, no separate tints inside the composited bubble
+                if (view instanceof ViewGroup) voice((ViewGroup) view);
+                return;
             case 0x7f0a2cfe: // avatar
             case 0x7f0a1866: // attachment
             case 0x7f0a6c5b: // sibling content page

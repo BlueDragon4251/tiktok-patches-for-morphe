@@ -180,7 +180,7 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
     // separate overlay above the whole sheet. Check both before using either
     // side. Empty overlay hosts themselves do not paint a button.
     private void reserveHeaderSpace(View view, int pad, int depth) {
-        if (view.getVisibility() != VISIBLE || !view.getGlobalVisibleRect(part)
+        if (view.getVisibility() != VISIBLE || view.getAlpha() <= .1f || !view.getGlobalVisibleRect(part)
                 || (!Rect.intersects(gap, part) && !Rect.intersects(trailing, part))) return;
         if (view instanceof ViewGroup && depth < 3 && (SocialTools.hasId(view, "gwm")
                 || SocialTools.hasId(view, "n8l") || SocialTools.hasId(view, "gzb"))) {
@@ -205,14 +205,21 @@ final class GuardBadge extends View implements ViewTreeObserver.OnPreDrawListene
             free.top = used.bottom + pad;
             return;
         }
+        if (used.bottom >= free.bottom && used.top - free.top >= pad + (int) (18 * dp)) {
+            free.bottom = used.top - pad;
+            return;
+        }
         if (used.left - free.left >= free.right - used.right) free.right = used.left - pad;
         else free.left = used.right + pad;
     }
 
     private boolean headerGap() {
         if (!commentBar.isShown() || commentBar.getRootView() != getRootView()
-                || !commentBar.getGlobalVisibleRect(gap) || gap.bottom > clip.top
+                || !commentBar.getGlobalVisibleRect(gap)
                 || gap.height() > 72 * dp) return false;
+        if (target == commentBar.getParent() && SocialTools.hasId(target, "yl5")) {
+            if (!gap.intersect(clip)) return false;
+        } else if (gap.bottom > clip.top) return false;
         View branch = commentBar;
         if (gap.width() > clip.width() * .65f) {
             View title = commentBar.findViewById(android.R.id.text1);

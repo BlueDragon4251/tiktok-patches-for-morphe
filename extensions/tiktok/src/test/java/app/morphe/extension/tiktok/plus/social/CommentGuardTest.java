@@ -247,6 +247,42 @@ public final class CommentGuardTest {
         assertEquals(View.INVISIBLE, alias.getVisibility());
     }
 
+    @Test public void searchCounterUsesItsOwnRowDespiteAClippedComposerAndRetainedHost() {
+        panel.setVisibility(View.GONE);
+        FrameLayout retained = group(root, "x36");
+        group(group(group(retained, "gz4"), "ku8"), "qb_");
+        FrameLayout sheet = group(group(root, "rvm"), "ku8");
+        FrameLayout column = group(sheet, "qb_");
+        FrameLayout header = group(column, "h0e");
+        FrameLayout row = group(group(header, "h0d"), "yl5");
+        View title = add(row, "yl4", new android.widget.TextView(activity));
+        View sort = add(row, "n7u", new Button(activity));
+        FrameLayout pager = group(column, "h0g");
+        View input = group(pager, "gxq");
+        View inactive = group(sheet, "inactive");
+        inactive.setAlpha(0f);
+        position(header, 0, 36, 300, 41);
+        position(row, 0, 0, 300, 41);
+        position(title, 93, 0, 88, 41);
+        position(sort, 182, 0, 24, 41);
+        position(pager, 0, 76, 300, 164);
+        position(input, 0, 100, 100, 50);
+        layoutRoot();
+        GuardBadge alias = badge(scan(), GuardBadge.IDENTITY);
+        assertNotNull(alias);
+        assertSame(row, alias.target);
+        layoutRoot();
+        alias.onPreDraw();
+        assertEquals(View.VISIBLE, alias.getVisibility());
+        assertTrue(alias.getY() >= 36 && alias.getY() + alias.getHeight() <= 76);
+        assertTrue(alias.getX() >= 0 && alias.getX() + alias.getWidth() < 93);
+        input.setVisibility(View.GONE);
+        assertSame(alias, badge(scan(), GuardBadge.IDENTITY));
+        inactive.setAlpha(1f);
+        alias.onPreDraw();
+        assertEquals(View.INVISIBLE, alias.getVisibility());
+    }
+
     @Test public void nestedSearchSheetWinsOverRetainedFeedAfterKeyboardCloses() {
         FrameLayout feed = group(root, "x36");
         FrameLayout old = (FrameLayout) collapsed.getParent();
