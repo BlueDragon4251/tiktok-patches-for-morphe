@@ -61,6 +61,5 @@ jobs:
                       n++;''')
           p.write_text(s)
           PY
-          java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk '(^LX/(03sV|03Ex|0V5s|0hCv|1G3S|1G3i|1G4a|1G4e|0Osw|1HGU|1HGf|1HHM);$|/BaseListFragmentPanel;$|/AwemeList;|/FeedItemList;|/UserAwemeList;|/PostList;|/AwemeListModel;|/PostListResult;|/SharePanelHeadPowerCell;|/PostListResponse;|/PostListModel;|/AwemeListResponse;|/PostItemList;|/UserPostList;|/AwemeListInfo;|/PostListData;|/PostAwemeList;|/PostListBean;|/AwemeListWrapper;)' '^(LLJJJJ|LLJILLL|LJIIJ|invokeSuspend|LJFF|LIZ|getCurrentAweme)$' > ui.txt
-          grep -E '^C |^S .*;->[^ (]+\(\)(Lcom/ss/android/ugc/aweme/feed/model/Aweme;|Ljava/util/List;|Lcom/ss/android/ugc/aweme/IAccountUserService;)|^S .*;->.*IMContact;|^F .*:(Ljava/util/List;|Lcom/ss/android/ugc/aweme/feed/model/Aweme;)' ui.txt | head -150 || true
-          grep -E -B12 -A4 '  [0-9]+ .*(setShareSuccess\(|IAccountUserService;|getCurrentAweme\()' ui.txt | head -300 || true
+          java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk '(/SharePackage;|/BaseSharePackage;|/SharePanelViewModel;|/IMContact;|/IMUser;|/IMConversation;|/IMContactBase;|/BaseSharePackageModel;)' '^(getItemId|getSharePackage|getKey|getItemType)$' > ui.txt
+          grep -E '^C |^S .*;->(.*SharePackage;|get[A-Z]|isShare)|^F .*:(Ljava/lang/String;|L.*SharePackage;|Landroid/os/Bundle;)' ui.txt | head -300 || true
