@@ -7,6 +7,7 @@ import android.widget.FrameLayout;
 import app.morphe.extension.tiktok.plus.video.VideoTools;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -20,6 +21,19 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(manifest = Config.NONE, sdk = 28)
 public final class BlueToolsTest {
+    @Before public void freshToolProcess() {
+        // Robolectric replaces the Application between tests but reuses extension statics.
+        Context application = RuntimeEnvironment.getApplication();
+        app.morphe.extension.shared.Utils.setContext(application);
+        ReflectionHelpers.setStaticField(BlueTools.class, "initialized", false);
+        ReflectionHelpers.setStaticField(BlueTools.class, "installed", 0);
+        ReflectionHelpers.setStaticField(BlueTools.class, "active", 0);
+        ReflectionHelpers.setStaticField(BlueTools.class, "prefs", null);
+        BlueTools.preferences(application).edit().clear().commit();
+        VideoTools.clear(application);
+        ToolMenu.detach();
+    }
+
     @Test public void toolsOwnOnlyTheirDialogAndNeverTheNativeHost() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         android.app.Dialog picker = new android.app.Dialog(activity);
