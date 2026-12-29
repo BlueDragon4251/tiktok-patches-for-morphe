@@ -61,5 +61,5 @@ jobs:
                       n++;''')
           p.write_text(s)
           PY
-          java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk '(/SharePackage;|/BaseSharePackage;|/SharePanelViewModel;|/IMContact;|/IMUser;|/IMConversation;|/IMContactBase;|/BaseSharePackageModel;)' '^(getItemId|getSharePackage|getKey|getItemType)$' > ui.txt
-          grep -E '^C |^S .*;->(.*SharePackage;|get[A-Z]|isShare)|^F .*:(Ljava/lang/String;|L.*SharePackage;|Landroid/os/Bundle;)' ui.txt | head -300 || true
+          java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk '(/BaseListFragmentPanel;|/FeedItemList;|/AwemeList;|/Aweme;|/Comment;|/BaseSharePackage;)' '^(LJII|LLLLZIL|QP|getCurrentAweme|MI|LLLILZJ|getAid|getIdentifier|getAwemeList|getItems|getReplyId)$' > ui.txt
+          grep -E '^C |^M |^S .*;->(.*Reply.*|.*RootComment.*|getIdentifier|getItemType|.*AwemeList|.*getItems)|^  [0-9]+ ' ui.txt | head -300 || true
