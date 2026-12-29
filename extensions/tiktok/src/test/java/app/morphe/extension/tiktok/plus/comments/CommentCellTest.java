@@ -184,9 +184,11 @@ public class CommentCellTest {
             assertTrue(included(new CommentTracker.Viewports(), reply));
             // Settled A56 layout: the list ends exactly where the input bar begins.
             list.layout(0, 0, 300, 300);
+            reply.layout(0, 285, 300, 345);
             bar.layout(0, 300, 300, 400);
             assertFalse(included(new CommentTracker.Viewports(), reply));
             list.layout(0, 0, 300, 400);
+            hidden.layout(0, 350, 300, 400);
             bar.setId(0x7f0a184c);
             assertFalse(included(new CommentTracker.Viewports(), hidden));
             bar.setVisibility(View.GONE);
