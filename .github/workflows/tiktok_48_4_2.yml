@@ -9,7 +9,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: port-4842-api37-${{ github.ref }}
+  group: port-4842-api37-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
