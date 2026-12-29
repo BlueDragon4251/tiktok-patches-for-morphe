@@ -1,7 +1,7 @@
 # BlueIT tools
 
-Use a development bundle from the branch containing these tools. The online release metadata in
-`patches-list.json` and `patches-bundle.json` describes the published stable release.
+All six tools are available in [BlueIT 1.5.0](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/releases/tag/v1.5.0).
+Refresh the source in Morphe Manager or import `patches-1.5.0.mpp` before patching TikTok.
 
 ## Getting started
 
@@ -77,7 +77,7 @@ Disabling a tool stops its operation. **Clear local data** asks for confirmation
 removing a selected category for all local accounts. Theme rules are device-wide.
 The separate share history reset preserves the account guard aliases and preferences.
 
-See the [acceptance results for v1.5.0-dev.80](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52552855868).
+See the [acceptance results for v1.5.0-dev.88](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/actions/runs/52587611664).
 
 The acceptance workflow builds the Android bundle, checks all six default-off catalog entries,
 tests individual patch applications, validates every required native binding, and runs an offline
