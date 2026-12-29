@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
-import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
@@ -40,7 +39,6 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
     private String preset;
     private int surface, page, text, secondary;
     private ColorFilter icon;
-    private Paint tabInk;
 
     private ProfileContrast(View window, boolean editing) {
         this.window = window;
@@ -125,7 +123,6 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
             int color = ThemeEngine.textColor(context);
             if (icon == null || color != text) {
                 icon = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
-                tabInk = null;
             }
             text = color;
         }
@@ -245,46 +242,38 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
                 && (id == 0x7f0a3731 || id == 0x7f0a3d41 || id == View.NO_ID)) control((ImageView) view);
     }
 
-    // The strip draws the underline itself. Only use its alpha mask when every visible
-    // child is part of the unbacked grid/chevron artwork, never on a badge or a photo.
-    private boolean publicTabs(ViewGroup node, int depth) {
-        if (depth > 8 || node.getVisibility() != View.VISIBLE) return false;
-        Drawable bg = node.getBackground();
-        boolean transparent = bg == null || (bg instanceof ColorDrawable && Color.alpha(((ColorDrawable) bg).getColor()) == 0);
-        boolean glyph = false;
+    // text_navigation draws its own selection line outside the child icon strip.
+    // In a one-tab profile the grid is always selected. Redraw only that line;
+    // multi-tab profiles keep TikTok's animated selection and badge colors.
+    private void publicTabs(ViewGroup node, int depth) {
+        if (depth > 8 || node.getVisibility() != View.VISIBLE) return;
         for (int i = 0; i < node.getChildCount(); i++) {
             View v = node.getChildAt(i);
             if (v.getVisibility() != View.VISIBLE) continue;
-            if (v instanceof ViewGroup) {
-                boolean mask = publicTabs((ViewGroup) v, depth + 1);
-                if (depth == 0 && "0BaK".equals(v.getClass().getSimpleName())) tabStrip(v, mask);
-                transparent &= mask;
-                glyph |= mask;
-            }
-            else if (v instanceof ImageView && (v.getId() == 0x7f0a36a5 || v.getId() == 0x7f0a0320)) {
-                control((ImageView) v); // mlp, cz9
-                glyph = true;
-                transparent &= v.getBackground() == null;
-            } else transparent = false;
+            if (v instanceof ViewGroup) publicTabs((ViewGroup) v, depth + 1);
+            else if (v instanceof ImageView && (v.getId() == 0x7f0a36a5 || v.getId() == 0x7f0a0320))
+                control((ImageView) v);
         }
-        return transparent && glyph;
-    }
-
-    private void tabStrip(View strip, boolean mask) {
-        Saved s = saved.get(strip);
-        if (!mask || !strip.isHardwareAccelerated()) {
-            if (s != null) s.clearStrip(strip);
+        if (depth != 0) return;
+        View strip = node.getChildCount() == 1 ? node.getChildAt(0) : null;
+        Saved s = saved.get(node);
+        if (!(strip instanceof ViewGroup) || ((ViewGroup) strip).getChildCount() != 1
+                || strip.getVisibility() != View.VISIBLE || strip.findViewById(0x7f0a36a5) == null
+                || node.getWidth() == 0 || node.getHeight() == 0) {
+            if (s != null) s.clearStrip(node);
             return;
         }
-        int layer = strip.getLayerType();
-        if (layer != View.LAYER_TYPE_NONE && (layer != View.LAYER_TYPE_HARDWARE || s == null || s.strip == null)) return;
-        if (tabInk == null) {
-            tabInk = new Paint();
-            tabInk.setColorFilter(icon);
+        if (s == null) s = state(node);
+        float dp = node.getResources().getDisplayMetrics().density;
+        int half = Math.min(node.getWidth() / 2, Math.round(20 * dp));
+        int bottom = node.getHeight(), center = node.getWidth() / 2;
+        if (s.strip == null) {
+            s.strip = new android.graphics.drawable.GradientDrawable();
+            s.strip.setCornerRadius(dp);
+            node.getOverlay().add(s.strip);
         }
-        if (layer == View.LAYER_TYPE_NONE) strip.setLayerType(View.LAYER_TYPE_HARDWARE, tabInk);
-        else if (s.strip != tabInk) strip.setLayerPaint(tabInk);
-        state(strip).strip = tabInk;
+        if (s.stripColor != text) s.strip.setColor(s.stripColor = text);
+        s.strip.setBounds(center - half, bottom - Math.max(1, Math.round(2 * dp)), center + half, bottom);
     }
 
     private void playlists(ViewGroup row) {
@@ -482,13 +471,13 @@ final class ProfileContrast implements ViewTreeObserver.OnPreDrawListener,
         boolean hasShadow;
         ColorStateList originalTint, appliedTint;
         ColorFilter originalFilter, appliedFilter;
-        Paint strip;
+        android.graphics.drawable.GradientDrawable strip;
+        int stripColor;
 
         void clearStrip(View view) {
-            if (strip != null && view.getLayerType() == View.LAYER_TYPE_HARDWARE) {
-                view.setLayerType(View.LAYER_TYPE_NONE, null);
-            }
+            if (strip != null) view.getOverlay().remove(strip);
             strip = null;
+            stripColor = 0;
         }
 
         void restore(View view) {

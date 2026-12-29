@@ -247,6 +247,56 @@ public class ThemeRuntimeRegressionTest {
     }
 
     @Test
+    public void searchUsersAndTopShareTheSameMetadataWithoutChangingActionColors() {
+        FrameLayout search = block(profile, 0x7f0a4b47);
+        block(search, 0x7f0a0189);
+        android.widget.ImageView clear = contrastImage(block(search, 0x7f0a8824), 0x7f0a0f84);
+        FrameLayout body = block(search, 0x7f0a2f54);
+        FrameLayout gap = block(body, 0x7f0a330f);
+        block(gap, 0x7f0a330b);
+        block(gap, 0x7f0a3313);
+        ThemePanelContrast.visible(decor);
+        assertTrue(ThemePanelContrast.ownsPlane(gap));
+        assertNotNull(clear.getColorFilter());
+        gap.setVisibility(View.GONE);
+        FrameLayout results = block(body, 0x7f0a43c9);
+        FrameLayout tabs = block(results, 0x7f0a5358);
+        android.widget.TextView unselected = contrastLabel(tabs, View.NO_ID);
+        android.widget.TextView selected = contrastLabel(tabs, View.NO_ID);
+        selected.setSelected(true);
+        FrameLayout page = block(block(results, 0x7f0a9b13), 0x7f0a7098);
+        FrameLayout list = block(page, 0x7f0a45e9);
+        FrameLayout top = block(list, 0x7f0a70eb);
+        android.widget.TextView heading = contrastLabel(top, 0x7f0a70ea);
+        FrameLayout nested = block(top, 0x7f0a70e8);
+        FrameLayout item = block(nested, View.NO_ID);
+        FrameLayout user = block(item, 0x7f0a7033);
+        FrameLayout names = block(user, 0x7f0a4321);
+        android.widget.TextView title = contrastLabel(names, 0x7f0a939a);
+        android.widget.TextView detail = contrastLabel(names, 0x7f0a8e13);
+        android.widget.TextView follow = contrastLabel(user, 0x7f0a6a49);
+        android.widget.ImageView photo = contrastImage(user, 0x7f0a2cfe);
+        ThemePanelContrast.visible(decor);
+        assertEquals(ThemeEngine.textColor(activity), selected.getCurrentTextColor());
+        assertEquals(ThemeEngine.secondaryTextColor(activity), unselected.getCurrentTextColor());
+        assertEquals(ThemeEngine.textColor(activity), heading.getCurrentTextColor());
+        assertEquals(ThemeEngine.secondaryTextColor(activity), detail.getCurrentTextColor());
+        assertFalse(ThemePanelContrast.ownsPlane(list));
+        nested.removeView(item);
+        list.removeView(top);
+        list.addView(item);
+        title.setTextColor(Color.BLACK);
+        ThemePanelContrast.visible(decor);
+        assertTrue(ThemePanelContrast.ownsPlane(list));
+        assertEquals(ThemeEngine.textColor(activity), title.getCurrentTextColor());
+        assertEquals(Color.BLACK, follow.getCurrentTextColor());
+        assertNull(photo.getColorFilter());
+        ThemePanelContrast.restore(decor);
+        assertNull(clear.getColorFilter());
+        assertEquals(Color.BLACK, title.getCurrentTextColor());
+    }
+
+    @Test
     public void otherProfileRestoresEmptyPageAndSkipsHeaderPhoto() {
         FrameLayout root = block(profile, 0x7f0a64fe);
         FrameLayout nav = block(block(root, 0x7f0a5249), 0x7f0a5268);
