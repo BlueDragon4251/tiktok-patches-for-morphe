@@ -260,7 +260,7 @@ public final class CommentGuardTest {
         FrameLayout column = group(sheet, "qb_");
         FrameLayout header = group(column, "h0e");
         View count = add(header, "yl4", new android.widget.TextView(activity));
-        View pager = group(column, "h0g");
+        FrameLayout pager = group(column, "h0g");
         View input = group(group(group(pager, "ku8"), "qb_"), "kah");
         position(header, 0, 36, 300, 41);
         position(count, 94, 0, 86, 41);
@@ -279,7 +279,7 @@ public final class CommentGuardTest {
         assertTrue(alias.getY() >= 36 && alias.getY() + alias.getHeight() <= 77);
 
         input.setVisibility(View.GONE);
-        Button rowAction = add((FrameLayout) pager, "rowAction", new Button(activity));
+        Button rowAction = add(pager, "rowAction", new Button(activity));
         rowAction.setText("Post comment");
         rowAction.setClickable(true);
         layoutRoot();
