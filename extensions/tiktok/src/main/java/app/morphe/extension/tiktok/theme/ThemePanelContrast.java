@@ -305,6 +305,7 @@ final class ThemePanelContrast {
             ThemePanelContrast panel = new ThemePanelContrast(root.getContext());
             // Search can reset the same navigation inset even if Friends is off screen.
             panel.bottomInset(root);
+            panel.detailInset(root, panel.detailPlayer(root));
             View profileBar = root.findViewById(ThemeNavigation.PROFILE_HEADER);
             if (panel.onscreen(profileBar) && root.hasWindowFocus()) panel.systemBars(root);
             // The chat and search overlays are siblings of the pager. Other pages can
@@ -426,6 +427,97 @@ final class ThemePanelContrast {
             parent = (View) parent.getParent();
             if (parent.getBackground() != null) plane(parent, Color.TRANSPARENT);
         }
+    }
+
+    // In SplashActivity, search/profile detail uses a separate wxg host. The
+    // same ID also labels the author, so resolve it from the seek bar upwards.
+    private View detailPlayer(View root) {
+        View seek = root.findViewById(0x7f0a71f8); // xp8
+        if (!onscreen(seek) || part(seek, "video_seek_bar") == null) return null;
+        View player = seek;
+        for (int i = 0; i < 3 && player.getParent() instanceof ViewGroup; i++) {
+            player = (View) player.getParent();
+            if (player.getId() == 0x7f0a6dd0) break;
+        }
+        if (player.getId() != 0x7f0a6dd0 || !onscreen(player)
+                || bounds.width() < root.getWidth() * .85f) return null;
+        View feed = player.findViewById(0x7f0a69fc); // w7z
+        View footer = player.findViewById(0x7f0a0dae); // ev_
+        if (!(feed instanceof ViewGroup) || !onscreen(feed) || !onscreen(footer)) return null;
+        View bottom = part(part(part(footer, "wvs"), "sn9"), "hdd");
+        View strip = part(bottom, "ev1");
+        View box = strip == null ? null : strip.findViewById(0x7f0a184c);
+        View field = box == null ? null : box.findViewById(0x7f0a184e);
+        View top = player.findViewById(0x7f0a2f67); // l9l
+        View search = part(top, "q9k");
+        View query = part(search, "q9m");
+        if (!onscreen(query) && !onscreen(field)) return null;
+
+        // Only the detail feed gets the existing author/caption span and shadow rules.
+        FeedOverlayContrast.refresh((ViewGroup) feed);
+        if (onscreen(query)) {
+            tintBacking(query, 0x99000000);
+            detailLabel(query.findViewById(0x7f0a922b)); // tv_search_sug_word
+            View action = part(search, "tv_bar_search");
+            detailLabel(action != null ? action : part(top, "tv_bar_search"));
+            View lens = part(query, "oim");
+            if (lens instanceof ImageView) icon((ImageView) lens, true, Color.WHITE);
+        }
+        if (field instanceof TextView && onscreen(field) && field.getParent() == box) {
+            View fill = box.findViewById(0x7f0a4329); // oyb, preserve rounded corners
+            if (fill != null) tintBacking(fill, surface | Color.BLACK);
+            tintBacking(field, surface | Color.BLACK);
+            editor((TextView) field);
+            View tools = part(strip, "mp1");
+            if (onscreen(tools)) {
+                symbol(tools, 0x7f0a3f88, text); // o_8
+                symbol(tools, 0x7f0a3ec0, text); // o4t
+                symbol(tools, 0x7f0a3dba, text); // nxq
+            }
+        }
+        return player;
+    }
+
+    private void detailLabel(View view) {
+        if (view instanceof TextView && !(view instanceof EditText) && onscreen(view)) {
+            ink((TextView) view, Color.WHITE);
+            shadow((TextView) view);
+        }
+    }
+
+    // Only the uncovered navigation inset below the measured player may be
+    // painted. Never cover playback pixels, an IME, or a full-height app view.
+    static int detailBarHeight(int height, int bottom, int navigation, boolean ime) {
+        int gap = height - bottom;
+        if (ime || navigation <= 0 || gap <= 0 || gap > height / 8 || gap > navigation + 2) return 0;
+        return Math.min(gap, navigation);
+    }
+
+    private void detailInset(View root, View player) {
+        Saved state = CHANGES.get(root);
+        int height = root.getHeight(), size = 0;
+        if (player != null && Build.VERSION.SDK_INT >= 30 && root.hasWindowFocus()
+                && player.getGlobalVisibleRect(bounds) && bounds.width() >= root.getWidth() * .95f) {
+            android.view.WindowInsets insets = root.getRootWindowInsets();
+            if (insets != null) {
+                size = detailBarHeight(height, bounds.bottom,
+                        insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom,
+                        insets.isVisible(android.view.WindowInsets.Type.ime()));
+            }
+        }
+        if (size == 0) {
+            if (state != null) state.removeDetailBar(root);
+            return;
+        }
+        ThemeEngine.updateSystemBarIconContrast(root, ThemeEngine.backgroundColor(root.getContext()), surface);
+        if (state == null) state = save(root);
+        int color = surface | Color.BLACK;
+        if (state.detailBar == null) {
+            state.detailBar = new ColorDrawable(color);
+            root.getOverlay().add(state.detailBar);
+        }
+        if (state.detailBar.getColor() != color) state.detailBar.setColor(color);
+        state.detailBar.setBounds(0, height - size, root.getWidth(), height);
     }
 
     private void bottomInset(View root) {
@@ -828,7 +920,7 @@ final class ThemePanelContrast {
         static void clear(View view) { view.setRenderEffect(null); }
     }
 
-    private void editor(EditText field) {
+    private void editor(TextView field) {
         ink(field, text);
         ColorStateList hint = field.getHintTextColors();
         Saved state = CHANGES.get(field);
@@ -1637,7 +1729,7 @@ final class ThemePanelContrast {
         boolean layer, paletteEffect, headingEffect, downloadSheet;
         SearchLens lens;
         ColorStateList nativeHint, hint;
-        ColorDrawable plane, inset, marker;
+        ColorDrawable plane, inset, marker, detailBar;
         Drawable nativePlane;
         void removeMarker(View label) {
             if (marker != null) label.getOverlay().remove(marker);
@@ -1647,7 +1739,12 @@ final class ThemePanelContrast {
             if (inset != null) window.getOverlay().remove(inset);
             inset = null;
         }
+        void removeDetailBar(View root) {
+            if (detailBar != null) root.getOverlay().remove(detailBar);
+            detailBar = null;
+        }
         void restore(View view) {
+            removeDetailBar(view);
             removeInset(view);
             removeMarker(view);
             if (layer && view.getLayerType() == View.LAYER_TYPE_HARDWARE) view.setLayerType(View.LAYER_TYPE_NONE, null);
@@ -1663,8 +1760,8 @@ final class ThemePanelContrast {
                 view.setBackground(nativePlane);
                 view.setBackgroundTintList(nativeFill);
             }
-            if (hint != null && ((EditText) view).getHintTextColors() == hint) {
-                ((EditText) view).setHintTextColor(nativeHint);
+            if (hint != null && ((TextView) view).getHintTextColors() == hint) {
+                ((TextView) view).setHintTextColor(nativeHint);
             }
             if (label != null && ((TextView) view).getTextColors() == label) ((TextView) view).setTextColor(nativeLabel);
             if (appliedFilter != null && ((ImageView) view).getColorFilter() == appliedFilter) {

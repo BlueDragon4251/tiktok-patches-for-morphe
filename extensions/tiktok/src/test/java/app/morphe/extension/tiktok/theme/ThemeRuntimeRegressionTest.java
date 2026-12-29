@@ -185,6 +185,85 @@ public class ThemeRuntimeRegressionTest {
         assertNull(column.getBackgroundTintList());
     }
 
+    private static final class InteractLinearLayout extends FrameLayout {
+        InteractLinearLayout(Context context) { super(context); }
+    }
+
+    @Test
+    public void detailControlsUseTheSamePlayerAndLeaveOtherPagesAndMediaAlone() throws Exception {
+        Field cache = ThemePanelContrast.class.getDeclaredField("NAMES");
+        cache.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        android.util.SparseArray<String> names = (android.util.SparseArray<String>) cache.get(null);
+        int key = 0x7f0afe90;
+        String[] parts = {"video_seek_bar", "q9k", "q9m", "tv_bar_search", "oim",
+                "wvs", "sn9", "hdd", "ev1", "mp1"};
+        for (int i = 0; i < parts.length; i++) names.put(key + i, parts[i]);
+        try {
+            FrameLayout shell = block(block(profile, 0x7f0a6dd0), View.NO_ID);
+            FrameLayout feed = block(shell, 0x7f0a69fc);
+            FrameLayout author = new InteractLinearLayout(activity);
+            author.setId(0x7f0a6dd0);
+            feed.addView(author);
+            author.layout(0, 0, 320, 48);
+            android.widget.TextView creator = contrastLabel(author, 0x7f0a8605);
+            android.widget.TextView caption = contrastLabel(block(feed, 0x7f0a1a0a), 0x7f0a1fcf);
+            android.widget.TextView unrelated = contrastLabel(profile, 0x7f0a922b);
+            android.widget.ImageView picture = contrastImage(feed, View.NO_ID);
+            FrameLayout search = block(block(shell, 0x7f0a2f67), key + 1);
+            FrameLayout query = block(search, key + 2);
+            android.widget.TextView suggestion = contrastLabel(query, 0x7f0a922b);
+            android.widget.TextView action = contrastLabel(search, key + 3);
+            android.widget.ImageView lens = contrastImage(query, key + 4);
+            FrameLayout footer = block(shell, 0x7f0a0dae);
+            FrameLayout strip = block(block(block(block(footer, key + 5), key + 6), key + 7), key + 8);
+            android.widget.EditText field = commentInput(block(strip, 0x7f0a184c));
+            android.widget.ImageView tools = contrastImage(block(strip, key + 9), 0x7f0a3ec0);
+            FrameLayout seek = block(shell, 0x7f0a71f8);
+            ThemePanelContrast.visible(decor);
+            assertEquals(Color.BLACK, suggestion.getCurrentTextColor());
+            assertEquals(Color.BLACK, creator.getCurrentTextColor());
+            assertEquals(Color.DKGRAY, field.getCurrentHintTextColor());
+
+            block(seek, key);
+            ThemePanelContrast.visible(decor);
+            assertEquals(Color.WHITE, creator.getCurrentTextColor());
+            assertEquals(Color.WHITE, caption.getCurrentTextColor());
+            assertEquals(Color.WHITE, suggestion.getCurrentTextColor());
+            assertEquals(Color.WHITE, action.getCurrentTextColor());
+            assertTrue(suggestion.getShadowRadius() > 0);
+            assertEquals(Color.WHITE, lens.getImageTintList().getDefaultColor());
+            assertEquals(ThemeEngine.secondaryTextColor(activity), field.getCurrentHintTextColor());
+            assertEquals(ThemeEngine.textColor(activity), tools.getImageTintList().getDefaultColor());
+            assertEquals(Color.BLACK, unrelated.getCurrentTextColor());
+            assertNull(picture.getColorFilter());
+            assertNull(feed.getBackground());
+            assertNull(footer.getBackground());
+            assertNull(seek.getBackground());
+
+            ThemeStateStore.saveUserPreset(activity, "default");
+            ThemePanelContrast.visible(decor);
+            FeedOverlayContrast.refresh(feed);
+            assertEquals(Color.BLACK, creator.getCurrentTextColor());
+            assertEquals(Color.BLACK, caption.getCurrentTextColor());
+            assertEquals(Color.BLACK, suggestion.getCurrentTextColor());
+            assertEquals(Color.DKGRAY, field.getCurrentHintTextColor());
+            assertNull(tools.getColorFilter());
+        } finally {
+            for (int i = 0; i < parts.length; i++) names.remove(key + i);
+        }
+    }
+
+    @Test
+    public void detailInsetIsConfinedToTheNavigationGapAndNeverCoversTheIme() {
+        assertEquals(135, ThemePanelContrast.detailBarHeight(2340, 2205, 135, false));
+        assertEquals(0, ThemePanelContrast.detailBarHeight(2340, 2205, 135, true));
+        assertEquals(0, ThemePanelContrast.detailBarHeight(2340, 2340, 135, false));
+        assertEquals(0, ThemePanelContrast.detailBarHeight(2340, 1600, 135, false));
+        assertEquals(0, ThemePanelContrast.detailBarHeight(2340, 2205, 0, false));
+        assertEquals(64, ThemePanelContrast.detailBarHeight(2340, 2276, 135, false));
+    }
+
     private FrameLayout visibleCommentList() {
         FrameLayout column = block(block(profile, 0x7f0a2d2e), 0x7f0a4a85);
         block(column, 0x7f0a18b1);
