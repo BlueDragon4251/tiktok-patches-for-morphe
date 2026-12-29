@@ -1,6 +1,8 @@
 package app.morphe.extension.tiktok.plus.editor;
 
 import android.app.Activity;
+import app.morphe.extension.tiktok.plus.ToolDialog;
+import app.morphe.extension.tiktok.settings.preference.SettingsUi;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ClipData;
@@ -186,12 +188,12 @@ public final class ThemeEditor {
         actions.add(() -> importRules(activity));
         if (n > 0) {
             options.add("Reset all rules");
-            actions.add(() -> new AlertDialog.Builder(activity).setTitle("Reset all " + n + " rules?")
+            actions.add(() -> new ToolDialog(activity).setTitle("Reset all " + n + " rules?")
                     .setMessage("Your BlueIT theme preset will stay unchanged.")
                     .setPositiveButton("Reset", (d, w) -> replace(activity, new LinkedHashMap<>(), true))
                     .setNegativeButton(android.R.string.cancel, null).show());
         }
-        new AlertDialog.Builder(activity).setTitle("Interactive theme editor")
+        new ToolDialog(activity).setTitle("Interactive theme editor")
                 .setItems(options.toArray(new String[0]), (d, i) -> actions.get(i).run())
                 .setNegativeButton(android.R.string.cancel, null).show();
     }
@@ -204,10 +206,10 @@ public final class ThemeEditor {
             names[i] = rule.label() + "\n" + (rule.fill.isEmpty() ? "Native" : rule.fill)
                     + "  ·  " + (rule.text.isEmpty() ? "Native text" : rule.text);
         }
-        new AlertDialog.Builder(activity).setTitle("Saved rules")
+        new ToolDialog(activity).setTitle("Saved rules")
                 .setItems(names, (d, i) -> {
                     ThemeRule rule = list.get(i);
-                    new AlertDialog.Builder(activity).setTitle(rule.label())
+                    new ToolDialog(activity).setTitle(rule.label())
                             .setMessage(rule.key.replace("/", "\n"))
                             .setPositiveButton("Remove", (dialog, w) -> remove(activity, rule.key))
                             .setNegativeButton(android.R.string.cancel, null).show();
@@ -232,16 +234,17 @@ public final class ThemeEditor {
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setMaxLines(6);
         input.setFilters(new InputFilter[] { new InputFilter.LengthFilter(ThemeRule.MAX_LENGTH + 1) });
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("Import theme rules")
+        AlertDialog dialog = new ToolDialog(activity).setTitle("Import theme rules")
                 .setMessage("Rules are tied to the TikTok layout. Review the count before replacing your rules.")
                 .setView(input).setPositiveButton("Review", null)
                 .setNegativeButton(android.R.string.cancel, null).show();
+        SettingsUi.styleEditText(input);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             try {
                 LinkedHashMap<String, ThemeRule> parsed = ThemeRule.decode(input.getText().toString());
                 if (parsed.isEmpty()) throw new JSONException("Empty");
                 dialog.dismiss();
-                new AlertDialog.Builder(activity).setTitle("Replace " + load(activity).size()
+                new ToolDialog(activity).setTitle("Replace " + load(activity).size()
                                 + " rules with " + parsed.size() + " imported rules?")
                         .setMessage("This affects all matching elements on this device. You can undo it in the editor.")
                         .setPositiveButton("Replace", (d, w) -> replace(activity, parsed, true))

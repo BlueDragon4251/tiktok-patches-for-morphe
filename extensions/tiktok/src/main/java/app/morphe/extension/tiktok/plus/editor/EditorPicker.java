@@ -1,6 +1,8 @@
 package app.morphe.extension.tiktok.plus.editor;
 
 import android.app.Activity;
+import app.morphe.extension.tiktok.plus.ToolDialog;
+import app.morphe.extension.tiktok.settings.preference.SettingsUi;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.graphics.Canvas;
@@ -55,6 +57,7 @@ final class EditorPicker extends FrameLayout {
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.setLayout(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
         picker.setCanceledOnTouchOutside(false);
+        ToolDialog.register(picker);
         picker.show();
         return picker;
     }
@@ -333,12 +336,21 @@ final class EditorPicker extends FrameLayout {
         void show() {
             ScrollView scroll = new ScrollView(activity);
             scroll.addView(column);
-            AlertDialog.Builder builder = new AlertDialog.Builder(activity)
+            AlertDialog.Builder builder = new ToolDialog(activity)
                     .setTitle("Edit " + hit.view.getClass().getSimpleName())
                     .setView(scroll).setPositiveButton("Save", null)
                     .setNegativeButton(android.R.string.cancel, null);
             if (previous != null) builder.setNeutralButton("Reset", (d, w) -> ThemeEditor.remove(activity, hit.key));
             AlertDialog dialog = builder.show();
+            SettingsUi.styleEditText(fill);
+            SettingsUi.styleEditText(ink);
+            android.content.res.ColorStateList accent = android.content.res.ColorStateList.valueOf(SettingsUi.accent());
+            for (SeekBar bar : new SeekBar[]{alpha, corners}) {
+                bar.setProgressTintList(accent);
+                bar.setThumbTintList(accent);
+            }
+            // Standard dialog styling also visits the preview. Restore the selected colors.
+            refresh();
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                 if (!BlueTools.enabled("editor")) {
                     dialog.dismiss();

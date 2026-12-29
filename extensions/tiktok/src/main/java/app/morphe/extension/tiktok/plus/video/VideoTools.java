@@ -1,6 +1,7 @@
 package app.morphe.extension.tiktok.plus.video;
 
 import android.app.Activity;
+import app.morphe.extension.tiktok.plus.ToolDialog;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
@@ -141,7 +142,7 @@ public final class VideoTools {
 
     private static void show(AlertDialog dialog) {
         dialog.show();
-        SettingsUi.styleStandardAlertDialog(dialog);
+        ToolDialog.style(dialog);
     }
 
     private static Object activePost() {

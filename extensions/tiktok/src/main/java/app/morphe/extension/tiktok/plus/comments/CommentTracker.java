@@ -1,6 +1,7 @@
 package app.morphe.extension.tiktok.plus.comments;
 
 import android.app.Activity;
+import app.morphe.extension.tiktok.plus.ToolDialog;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
@@ -166,7 +167,7 @@ public final class CommentTracker {
                     (session.isNew(row.created) ? "NEW · " : "") + row.snippet);
         }
         if (labels.isEmpty()) { saved(activity, account); return; }
-        new AlertDialog.Builder(activity)
+        new ToolDialog(activity)
                 .setTitle("Tap a thread to save or remove it")
                 .setItems(labels.toArray(new String[0]), (d, i) -> {
                     if (!account.equals(BlueTools.account()) || session != visit) return;
@@ -181,7 +182,7 @@ public final class CommentTracker {
     private static void saved(Activity a, String account) {
         if (!account.equals(BlueTools.account())) return;
         List<String> ids = Visits.bookmarks(a, account);
-        AlertDialog.Builder dialog = new AlertDialog.Builder(a).setTitle("Saved discussions");
+        AlertDialog.Builder dialog = new ToolDialog(a).setTitle("Saved discussions");
         if (ids.isEmpty()) dialog.setMessage("Open comments and tap BlueIT to save a thread. Cyan marks new comments since your previous visit. Purple marks saved threads. Updates are checked when you view replies.");
         else {
             List<String> labels = new ArrayList<>();
@@ -191,7 +192,7 @@ public final class CommentTracker {
                 String id = ids.get(i);
                 String[] parts = id.split("/");
                 if (parts.length != 2 || !valid(parts[0]) || !valid(parts[1])) return;
-                new AlertDialog.Builder(a).setTitle("Saved discussion").setMessage(labels.get(i))
+                new ToolDialog(a).setTitle("Saved discussion").setMessage(labels.get(i))
                         .setPositiveButton("Open video", (dd, j) -> {
                             if (!account.equals(BlueTools.account())) return;
                             try {

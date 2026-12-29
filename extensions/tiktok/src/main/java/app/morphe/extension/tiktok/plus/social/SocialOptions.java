@@ -1,7 +1,8 @@
 package app.morphe.extension.tiktok.plus.social;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import app.morphe.extension.tiktok.plus.ToolDialog;
+import app.morphe.extension.tiktok.settings.preference.SettingsUi;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -100,7 +101,7 @@ final class SocialOptions {
                 + "Only a tap on TikTok’s own button can send or publish. "
                 + "Share history stores a local digest and time for up to 30 days.");
         form.addView(detail);
-        new AlertDialog.Builder(activity).setTitle(saved.alias)
+        new ToolDialog(activity).setTitle(saved.alias)
                 .setView(scroll).setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     if (!account.equals(BlueTools.account())) {
@@ -117,5 +118,11 @@ final class SocialOptions {
                             .putBoolean(saved.prefix + "warn", warn.isChecked()).apply();
                     SocialTools.optionsChanged();
                 }).show();
+        SettingsUi.styleEditText(alias);
+        for (int i = 0; i < colors.getChildCount(); i++) {
+            RadioButton radio = (RadioButton) colors.getChildAt(i);
+            radio.setTextColor(Color.WHITE);
+            radio.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        }
     }
 }

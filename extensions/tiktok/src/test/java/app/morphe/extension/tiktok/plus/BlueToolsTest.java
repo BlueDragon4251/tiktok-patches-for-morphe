@@ -20,6 +20,20 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(manifest = Config.NONE, sdk = 28)
 public final class BlueToolsTest {
+    @Test public void toolsOwnOnlyTheirDialogAndNeverTheNativeHost() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        android.app.Dialog picker = new android.app.Dialog(activity);
+        ToolDialog.register(picker);
+        assertTrue(ToolDialog.owns(picker.getWindow().getDecorView()));
+        assertFalse(ToolDialog.owns(activity.getWindow().getDecorView()));
+        android.app.AlertDialog dialog = new ToolDialog(activity).setTitle("Test").show();
+        try {
+            assertTrue(ToolDialog.owns(dialog.getWindow().getDecorView()));
+        } finally {
+            dialog.dismiss();
+        }
+    }
+
     static final class OldPanel {
         public Object LJII() { return "old"; }
     }

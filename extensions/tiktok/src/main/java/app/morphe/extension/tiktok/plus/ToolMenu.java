@@ -57,7 +57,7 @@ final class ToolMenu {
 
     private static void show(AlertDialog.Builder builder) {
         AlertDialog dialog = builder.show();
-        app.morphe.extension.tiktok.settings.preference.SettingsUi.styleStandardAlertDialog(dialog);
+        ToolDialog.style(dialog);
     }
 
     private static void actions(Activity a) {
@@ -105,8 +105,8 @@ final class ToolMenu {
                 "Reupload fingerprints", "Comment visits and saved discussions", "Theme rules"};
         Runnable[] reset = {() -> SocialTools.clear(a), () -> VideoTools.clear(a), () -> Reuploads.clear(a),
                 () -> CommentTracker.clear(a), () -> ThemeEditor.clear(a)};
-        new AlertDialog.Builder(a).setTitle("Clear local data")
-                .setItems(labels, (d, i) -> new AlertDialog.Builder(a).setTitle(labels[i])
+        new ToolDialog(a).setTitle("Clear local data")
+                .setItems(labels, (d, i) -> new ToolDialog(a).setTitle(labels[i])
                         .setMessage("Remove this data for all accounts on this device?")
                         .setPositiveButton("Clear", (dialog, button) -> reset[i].run())
                         .setNegativeButton("Cancel", null).show())
@@ -121,7 +121,7 @@ final class ToolMenu {
 
     static void update(Activity a, View root) {
         SharedPreferences prefs = BlueTools.preferences(a);
-        if (prefs.getBoolean("hide", false) || !(root instanceof FrameLayout)
+        if (prefs.getBoolean("hide", false) || ToolDialog.owns(root) || !(root instanceof FrameLayout)
                 || root.getHeight() < a.getResources().getDisplayMetrics().heightPixels * .76f
                 || !root.hasWindowFocus() || a.getClass().getName().endsWith("AdPersonalizationActivity")) {
             detach();

@@ -315,7 +315,7 @@ public final class BlueTools implements Application.ActivityLifecycleCallbacks {
             View focused = root;
             if (Build.VERSION.SDK_INT >= 29 && !root.hasWindowFocus()) {
                 for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
-                    if (window == root || !window.isShown() || !window.hasWindowFocus() ||
+                    if (window == root || ToolDialog.owns(window) || !window.isShown() || !window.hasWindowFocus() ||
                             !ThemeEditor.ownsWindow(a, window)) continue;
                     screen(a, window);
                     focused = window;
