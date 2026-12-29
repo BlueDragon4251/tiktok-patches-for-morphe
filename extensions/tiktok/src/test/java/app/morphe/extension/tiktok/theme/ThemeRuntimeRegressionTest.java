@@ -398,8 +398,35 @@ public class ThemeRuntimeRegressionTest {
         assertNull(grid.getColorFilter());
     }
 
-    private static final class RelationButton extends android.widget.Button {
+    private static final class RelationButton extends android.widget.TextView {
         RelationButton(Context context) { super(context); }
+    }
+
+    @Test
+    public void dynamicListKeepsTheNativeRelationColorOnEveryBind() throws Exception {
+        android.widget.TextView first = contrastLabel(profile, 0x7f0a7fff);
+        FrameLayout pager = block(profile, 0x7f0a4e0e);
+        RelationButton action = new RelationButton(activity);
+        action.setId(0x7f0a6a49);
+        action.setTextColor(Color.BLACK);
+        action.setTextSize(12);
+        pager.addView(action);
+        action.layout(0, 0, 100, 40);
+        // The pre-draw guard runs after the leaf pass and after every recycler bind.
+        first.setText("Aktivität");
+        Method detect = ThemeDynamicListGuardV3.class.getDeclaredMethod("detectScreen", View.class);
+        detect.setAccessible(true);
+        Object screen = detect.invoke(null, decor);
+        Method draw = ThemeDynamicListGuardV3.class.getDeclaredMethod("style", View.class, screen.getClass());
+        draw.setAccessible(true);
+        android.widget.TextView subtitle = contrastLabel(pager, 0x7f0a6a54);
+        subtitle.setTextSize(12);
+        draw.invoke(null, decor, screen);
+        assertEquals(ThemeEngine.secondaryTextColor(activity), subtitle.getCurrentTextColor());
+        assertEquals(Color.BLACK, action.getCurrentTextColor());
+        action.setTextColor(Color.WHITE);
+        draw.invoke(null, decor, screen);
+        assertEquals(Color.WHITE, action.getCurrentTextColor());
     }
 
     @Test
@@ -428,6 +455,7 @@ public class ThemeRuntimeRegressionTest {
                 View.class, int.class, int.class, int.class, int.class);
         style.setAccessible(true);
         style.invoke(null, action, Color.CYAN, Color.WHITE, Color.GRAY, Color.GRAY);
+        assertEquals(Color.BLACK, action.getCurrentTextColor());
         ThemePanelContrast.settingsInsets(decor);
         assertTrue(ThemePanelContrast.ownsPlane(page));
         assertTrue(ThemePanelContrast.ownsPlane(scroll));
