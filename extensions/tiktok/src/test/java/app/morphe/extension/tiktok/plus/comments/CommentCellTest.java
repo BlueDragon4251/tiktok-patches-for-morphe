@@ -171,16 +171,22 @@ public class CommentCellTest {
             root.layout(0, 0, 400, 800);
             FrameLayout column = block(sheet, 0x7f0a4a85, 0, 400);
             FrameLayout content = block(column, 0x7f0a18b1, 0, 400);
-            FrameLayout list = block(content, 0x7f0a69be, 0, 400);
+            FrameLayout inner = block(block(content, 0x7f0a2d2e, 0, 400), 0x7f0a4a85, 0, 400);
+            FrameLayout list = block(inner, 0x7f0a69be, 0, 400);
             View reply = block(list, 0x7f0a43b5, 285, 345);
             View hidden = block(list, 0x7f0a1abb, 350, 400);
-            FrameLayout bar = block(column, 0x7f0a2a54, 300, 400);
+            FrameLayout bar = block(inner, 0x7f0a2a54, 300, 400);
             CommentTracker.Viewports pass = new CommentTracker.Viewports();
             assertFalse(included(pass, hidden));
             assertFalse(included(pass, reply)); // only 15dp left above the bar
             bar.layout(0, 340, 300, 400);
             assertFalse(included(pass, reply)); // once per list, not once per row
             assertTrue(included(new CommentTracker.Viewports(), reply));
+            // Settled A56 layout: the list ends exactly where the input bar begins.
+            list.layout(0, 0, 300, 300);
+            bar.layout(0, 300, 300, 400);
+            assertFalse(included(new CommentTracker.Viewports(), reply));
+            list.layout(0, 0, 300, 400);
             bar.setId(0x7f0a184c);
             assertFalse(included(new CommentTracker.Viewports(), hidden));
             bar.setVisibility(View.GONE);
