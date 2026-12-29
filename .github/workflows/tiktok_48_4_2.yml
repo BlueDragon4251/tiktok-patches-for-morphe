@@ -52,9 +52,47 @@ jobs:
           set -euo pipefail
           curl -fsSL --retry 3 https://github.com/MorpheApp/morphe-desktop/releases/download/v2.9.0/morphe-desktop-2.9.0-all.jar -o morphe-desktop.jar
           echo '3da858a137836cf0c98499183320d8689a4df90c7fc62e560156ff6c9d4b54bd  morphe-desktop.jar' | sha256sum -c
-          java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk '/(Aweme|Video|ClaInfo|CaptionInfo|CaptionItem|SubtitleInfo|SubtitleInfos|CaptionLine|CaptionDetail|CaptionModel|CaptionStruct|CaptionUtterance|CaptionText|SubtitleItem|SubtitleLine|SubtitleConfig|SubtitleInfosItem|Subtitle|Caption|VideoSubtitle|VideoCaption|CaptionLanguage|MixStruct|MixInfo|MixStatisStruct|User|BaseListFragmentPanel|AccountProxyService|AccountService|IAccountService|AccountServiceImpl|AccountServiceInstance|IAccountUserService|AccountUserService|UserService|IMShare[^/]*|ShareTo[^/]*|SharePanel[^/]*|SendMessage[^/]*|SendResult[^/]*|ShareResult[^/]*|IMContact|IMUser|IMConversation|SharePackage|Comment|AwemeList|AwemeListModel|PostList|PostListResponse|AwemeListCollection|UserAwemeList|[A-Za-z]*PostListResp[a-zA-Z]*|[A-Za-z]*AwemeListResponse|AwemeService);' '^$' > ui.txt
-          grep -E '^([FS] )?Lcom/(ss/android/ugc/(aweme|tiktok)|bytedance)/.+(account/|Account|UserService)' ui.txt | grep -Ei 'getcuruser|getcurrentuser|getcurruser|userservice\(\)|getuser|userid|AccountProxyService;->|getinstance\(' | cut -c1-220 | head -180 || true
-          grep -E '^(F|S) Lcom/ss/android/ugc/aweme/.*/(Aweme|Video|User|Comment|BaseListFragmentPanel);' ui.txt | grep -Ei 'caption|subtitle|claInfo|getAuthor\(|getUid|getUniqueId|mix|series|privacy|private|preventDownload|schedule|getVideo\(|getDesc\(|getAid\(|duration|textExtra|secret|isAd\(|getStatus\(|isProhibited|currentAweme|curAweme|getPlayerManager|AwemeChanged|onPageSelected|onPageScrolled|reply|awemeid|cid\(' | head -190 || true
-          grep -Ei '^(C|F|S) Lcom/(ss/android/ugc/(aweme|tiktok)|bytedance)/.*/(ClaInfo|CaptionInfo|CaptionItem|SubtitleInfo|SubtitleInfos|CaptionLine|CaptionDetail|CaptionModel|CaptionStruct|CaptionUtterance|CaptionText|SubtitleItem|SubtitleLine|SubtitleConfig|SubtitleInfosItem|Subtitle|Caption|VideoSubtitle|VideoCaption|CaptionLanguage|MixStruct|MixInfo|MixStatisStruct);' ui.txt | grep -Ev 'hashCode|toString|equ[a]ls|copy\(|component|<init>|set[A-Z]|<clinit>' | head -210 || true
-          grep -Ei '^([FS] ).*/[^/]*(PostList|AwemeList)[^/]*;->.*(Ljava/util/List;|Aweme;)' ui.txt | head -70 || true
-          grep -Ei '^[FS] Lcom/.*/(IMShare|ShareTo|SharePanel|SendMessage|SendResult|ShareResult|IMContact|IMUser|IMConversation|SharePackage)[^/]*;->' ui.txt | grep -Ei 'onsuccess|onSend|shareSuccess|shareResult\(|onShare|onResult|onComplete|getUid\(|getConversationId|getItemId|getAweme|recipient|getUniqueId|contact\(|getIdentifier|getDisplayName|getUserId|getNickname|getName\(|getConversation\(' | cut -c1-300 | head -240 || true
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/tiktok/Inspect.java')
+          p.write_text(p.read_text().split('        if (args.length')[0] + r'''
+                  String account="Lcom/ss/android/ugc/aweme/IAccountUserService;";
+                  String contact="Lcom/ss/android/ugc/aweme/im/contacts/api/model/IMContact;";
+                  String panel="Lcom/ss/android/ugc/aweme/feed/panel/BaseListFragmentPanel;";
+                  String post="Lcom/ss/android/ugc/aweme/feed/model/Aweme;";
+                  int count=0;
+                  for(var c:classes.values()){
+                      String cl=c.getType();
+                      if(cl.matches("Lcom/ss/android/ugc/aweme/(feed/model/(AwemeStatus|Caption[^/;]*|Cla[^/;]*|Utterance[^/;]*|Subtit[^/;]*|FeedItemList)|mix/model/(MixStruct|MixStatisStruct)|profile/model/[^/;]*(Post|Aweme)[^/;]*(List|Response)[^/;]*);")||cl.equals(contact)||cl.endsWith("/ShareAwemeContent;")||cl.endsWith("/ShareVideoContent;")){
+                          for(var f:c.getFields()) System.out.println("F "+f);
+                          for(var m:c.getMethods()) if(m.getName().matches("(get|is|setShare).*"))System.out.println("S "+m);
+                      }
+                      if(c.getInterfaces().contains(account))System.out.println("C "+cl+" "+account);
+                      if(cl.equals(panel))for(var m:c.getMethods())if(m.getName().matches("onResume|onPageSelected|onViewCreated|onPlayProgressChange|onVideoPlayStart|getCurrentAweme|getCurrentIndex|getView|onPause|onDestroyView"))System.out.println("S "+m+" "+m.getAccessFlags());
+                      if(cl.contains("/comment/model/Comment;"))for(var m:c.getMethods())if(m.getName().matches("get.*(Parent|Root|Reply|Aweme|Time|Cid|Status).*"))System.out.println("S "+m);
+                      if(cl.equals("Lcom/bytedance/im/core/model/Message;")||cl.endsWith("/IMMessage;"))for(var m:c.getMethods())if(m.getName().matches("(get|is).*(Status|Send|Conversation|ContentObj|MsgType|MessageType|Aweme|Share|LocalExt).*"))System.out.println("S "+m);
+                      for(var m:c.getMethods()){
+                          if(m.getParameterTypes().isEmpty() && m.getReturnType().equals(account) && (m.getAccessFlags()&8)!=0)System.out.println("S "+m+" flags="+m.getAccessFlags());
+                          if(cl.startsWith("Lcom/ss/android/ugc/aweme/") && m.getName().matches("on(SendMessageSuccess|SendSuccess|ShareSuccess|MessageSent|MessageSuccess)"))System.out.println("S "+m);
+                          if(m.getName().equals("getCurUserId") && m.getReturnType().equals("Ljava/lang/String;") && m.getParameterTypes().isEmpty() && (m.getAccessFlags()&8)!=0)System.out.println("S "+m+" static");
+                          if(m.getImplementation()==null)continue;
+                          boolean bind=false;
+                          for(var par:m.getParameterTypes())if(par.toString().equals(contact))bind=true;
+                          if(bind && (c.getSuperclass()!=null && (c.getSuperclass().contains("ViewHolder")||c.getSuperclass().contains("Cell")) || cl.contains("Share")) && count++<40) System.out.println("S "+m+" BIND");
+                          if(!cl.startsWith("LX/")&&!cl.contains("share")&&!cl.contains("/im/"))continue;
+                          for(var ins:m.getImplementation().getInstructions()){
+                              if(!(ins instanceof ReferenceInstruction ref)||!(ref.getReference() instanceof MethodReference call))continue;
+                              if(call.getName().equals("setShareSuccess")&&call.getDefiningClass().startsWith("Lcom/ss/android/ugc/aweme/im/contacts/")){
+                                  System.out.println("S "+m+" SUCCESS");
+                                  for(var f:c.getFields())System.out.println("F "+f);
+                                  break;
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+          ''')
+          PY
+          java -Xmx6g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk > ui.txt
+          grep -E '^([CFS] )' ui.txt | head -700 || true
