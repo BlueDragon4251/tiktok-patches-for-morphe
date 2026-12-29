@@ -4,12 +4,15 @@ import android.app.Activity;
 import android.content.Context;
 import android.view.View;
 import android.widget.FrameLayout;
+import app.morphe.extension.tiktok.plus.video.VideoTools;
+import java.util.Arrays;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowLooper;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
@@ -48,6 +51,39 @@ public final class BlueToolsTest {
         BlueTools.preferences(c).edit().clear().apply();
         BlueTools.refresh();
         assertFalse(BlueTools.enabled("search"));
+    }
+
+    private static final class Post {
+        final String aid, desc;
+        final String uid = "23", uniqueId = "test.author";
+        final Object author = this, status = this;
+        final int privateStatus = 0;
+
+        Post(int n) {
+            aid = Integer.toString(n);
+            desc = "Mountain trip part " + n;
+        }
+    }
+
+    private static void setVideoTools(boolean search, boolean series) {
+        Context c = RuntimeEnvironment.getApplication();
+        BlueTools.installSearch();
+        BlueTools.installSeries();
+        BlueTools.boot(c);
+        BlueTools.preferences(c).edit().putBoolean("series", series).putBoolean("search", search).apply();
+        BlueTools.refresh();
+        ShadowLooper.idleMainLooper();
+    }
+
+    @Test public void partFinderIndexesFollowingWrappersAndDirectPosts() {
+        setVideoTools(false, true);
+        VideoTools.onVideo(new Post(1));
+        VideoTools.onBatch(Arrays.asList(new Post(2), new Object() { final Post aweme = new Post(3); },
+                new Object() { final Post mAweme = new Post(4); },
+                new Object() { final Post awemeValue = new Post(5); },
+                new Object() { final Post aweme = null; }, null));
+        assertEquals(4, VideoTools.relatedParts());
+        setVideoTools(false, false);
     }
 
     @Test public void multipleCallsKeepOneMovableShortcutAndHideRestoresTheRoot() {

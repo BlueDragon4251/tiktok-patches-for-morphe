@@ -75,6 +75,10 @@ public final class VideoTools {
             List<?> list = (List<?>) items;
             for (int i = 0; i < Math.min(list.size(), 128); i++) {
                 Object post = list.get(i);
+                // Following returns FollowFeed rows, while normal feed batches contain Aweme directly.
+                if (post != null && Model.read(post, "aid") == null) {
+                    post = Model.read(post, "aweme", "mAweme", "awemeValue");
+                }
                 if (post != null) SERIES.remember(post);
             }
         } catch (RuntimeException | LinkageError unavailable) {
