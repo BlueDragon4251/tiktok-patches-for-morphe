@@ -1,7 +1,5 @@
 name: TikTok 48.4.2 acceptance
 on:
-  push:
-    branches: ['feat/blueit-1.5.0']
   workflow_dispatch:
 
 permissions:
@@ -9,7 +7,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: port-4842-api37-${{ github.run_id }}
+  group: port-4842-api37-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -31,7 +29,7 @@ jobs:
       - name: Build and test extensions and patch bundle
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: ./gradlew -Pversion=1.5.0-dev.${{ github.run_number }} :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:tiktok:testDebugUnitTest --no-daemon --continue
+        run: ./gradlew :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:tiktok:testDebugUnitTest --no-daemon --continue
       - name: Select the runtime bundle
         shell: bash
         run: |
@@ -66,7 +64,6 @@ jobs:
           grep -F '48.4.2' README.md
           if grep -Fq '🧪&nbsp;48.4.2' README.md; then exit 1; fi
           sha256sum bundle/blueit.mpp
-          python3 -c 'import json,zlib,base64;print("CATALOG_B64="+base64.b64encode(zlib.compress(open("patches-list.json","rb").read(),9)).decode())'
       - uses: actions/upload-artifact@v4
         with:
           name: port-bundle
@@ -303,7 +300,6 @@ jobs:
       - name: Check shapes of Following models
         run: |
           java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk '/follow/presenter/FollowFeed(List)?;' '^getItems$' | grep -E '^C |^F .*:(Ljava/util/List;|Lcom/ss/android/ugc/aweme/feed/model/Aweme;)|^S .*->(<init>|getItems|setItems)|IGET_OBJECT'
-          java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/Inspect.java candidate.apk '(^LX/(035D|03cA);$|/feed/model/Aweme;|/feed/model/AwemeStatus;|/feed/panel/BaseListFragmentPanel;)' '^nothing$' | grep -E '^C |^F .*;->(status|privateStatus):|^S .*;->(seek|getStatus|getDuration|getCurrentPosition|getPrivateStatus|getPlayerManager|getActivity|getView)\(' || true
       - name: Verify app and extension linkage in both directions
         run: java -Xmx5g -cp morphe-desktop.jar scripts/tiktok/VerifyHooks.java /tmp/tiktok-full-patched.apk candidate.apk --all-tools
 
