@@ -298,10 +298,10 @@ final class ThemePanelContrast {
                 restore(root);
                 return;
             }
-            // Only rescan windows already identified as the post-save dialog.
-            // The recipient adapter can populate or recycle rows after focus changes.
+            // Only rescan dialogs already identified as post-save or feed action sheets.
+            // Their adapters can populate or recycle rows after focus changes.
             Saved state = CHANGES.get(root);
-            if (state != null && state.downloadSheet && nativeSheet(root)) return;
+            if (state != null && state.observedSheet && nativeSheet(root)) return;
             ThemePanelContrast panel = new ThemePanelContrast(root.getContext());
             // Search can reset the same navigation inset even if Friends is off screen.
             panel.bottomInset(root);
@@ -1079,6 +1079,11 @@ final class ThemePanelContrast {
     // Both the account picker and the dialog after saving a video use this
     // shell. Identify the content before changing any part of the window.
     private static boolean nativeSheet(View window) {
+        View actions = named(window, "q9v");
+        if (actions != null && actions.isShown() && above(actions, "yau") != null
+                && FeedActionSheet.apply(window, actions, named(actions, "cmc"), named(actions, "ehv"))) {
+            return true;
+        }
         // A window can contain several TuxNavBars, including hidden ones. Start
         // at the actual app carousel and resolve its own enclosing sheet.
         View carousel = window.findViewById(0x7f0a14fa);
@@ -1098,7 +1103,7 @@ final class ThemePanelContrast {
                 panel.downloadHeading((ViewGroup) bar, (TextView) title);
                 run(window, Area.SHARE);
                 panel.systemBars(window);
-                observeDownload(window);
+                observeSheet(window);
                 return true;
             }
         }
@@ -1152,16 +1157,21 @@ final class ThemePanelContrast {
         return true;
     }
 
-    // 48.4.2: an app carousel and a separate recipient list below it.
-    private static void observeDownload(View window) {
+    private static void observeSheet(View window) {
         Saved state = CHANGES.get(window);
         if (state == null) state = save(window);
-        if (state.downloadSheet) return;
-        state.downloadSheet = true;
+        if (state.observedSheet) return;
+        state.observedSheet = true;
         CommentSurface.watch(window);
     }
 
-    private static View above(View view, String id) {
+    static ThemePanelContrast feedSheet(View window) {
+        if ("default".equals(ThemeStateStore.currentPreset(window.getContext()))) return null;
+        observeSheet(window);
+        return new ThemePanelContrast(window.getContext());
+    }
+
+    static View above(View view, String id) {
         for (int i = 0; i < 10 && view != null && view.getParent() instanceof View; i++) {
             view = (View) view.getParent();
             if (id.equals(name(view))) return view;
@@ -1169,7 +1179,7 @@ final class ThemePanelContrast {
         return null;
     }
 
-    private static View part(View group, String name) {
+    static View part(View group, String name) {
         if (group == null) return null;
         View direct = directChild(group, name);
         return direct != null ? direct : named(group, name);
@@ -1188,7 +1198,7 @@ final class ThemePanelContrast {
         if (heading == null || (!(recipients instanceof ViewGroup)
                 && !(title instanceof TextView && gap != null))) return false;
         if ("default".equals(ThemeStateStore.currentPreset(window.getContext()))) return true;
-        observeDownload(window);
+        observeSheet(window);
         ThemePanelContrast panel = new ThemePanelContrast(window.getContext());
         panel.sheetBacking(window, bar);
         panel.downloadHeading((ViewGroup) bar, heading);
@@ -1203,7 +1213,7 @@ final class ThemePanelContrast {
             panel.plane(title);
             panel.ink((TextView) title, panel.text);
         }
-        if (recipients instanceof ViewGroup) panel.recipientRows((ViewGroup) recipients);
+        if (recipients instanceof ViewGroup) panel.recipientRows((ViewGroup) recipients, false);
         panel.systemBars(window);
         panel.sheetInset(window, sheet);
         return true;
@@ -1243,18 +1253,42 @@ final class ThemePanelContrast {
         sheetGlyphs(bar.findViewById(0x7f0a5259));
     }
 
-    private void recipientRows(ViewGroup list) {
+    void feedAction(View row, TextView label, ImageView icon) {
+        // cm6 can have its own rounded shape or be transparent above an item decoration.
+        // The k9q accessory owns speed selection and auto-scroll, never tint its subtree.
+        int base = surface | Color.BLACK;
+        if (row.getBackground() == null || ownsPlane(row)) plane(row, base);
+        else tintBacking(row, base);
+        ink(label, text);
+        if (icon != null) glyph(icon, text);
+    }
+
+    void feedRecipients(ViewGroup list, TextView heading) {
+        ink(heading, text);
+        recipientRows(list, true);
+    }
+
+    private void recipientRows(ViewGroup list, boolean friends) {
         plane(list);
         int base = surface | Color.BLACK;
         int divider = ThemeEngine.dividerColor(list.getContext());
         for (int i = 0; i < list.getChildCount(); i++) {
             View row = list.getChildAt(i);
+            if (friends && "nsk".equals(name(row))) {
+                View label = part(row, "upvote_entrance_tv");
+                if (label instanceof TextView && !(label instanceof EditText)) {
+                    tintBacking(row, base);
+                    ink((TextView) label, text);
+                }
+                continue;
+            }
             if (!"nsj".equals(name(row))) continue;
             tintBacking(row, base);
             caption(row, 0x7f0a5240, text); // rrr
             View line = directChild(row, "n25");
             if (line != null) tintBacking(line, divider);
-            actionLabel(row.findViewById(0x7f0a106f), base, divider); // fgb, only inside this recipient row
+            // Friends has its own colored confirmation buttons on top of fgb.
+            if (!friends) actionLabel(row.findViewById(0x7f0a106f), base, divider);
         }
     }
 
@@ -1806,7 +1840,7 @@ final class ThemePanelContrast {
         android.graphics.ColorFilter filter, appliedFilter, nativeFilter;
         int filterColor, liveWidth, liveColor, oldShadow, layerBg, layerFg;
         float oldRadius, radius, dx, dy;
-        boolean layer, paletteEffect, headingEffect, downloadSheet;
+        boolean layer, paletteEffect, headingEffect, observedSheet;
         SearchLens lens;
         ColorStateList nativeHint, hint;
         ColorDrawable plane, inset, marker, detailBar;

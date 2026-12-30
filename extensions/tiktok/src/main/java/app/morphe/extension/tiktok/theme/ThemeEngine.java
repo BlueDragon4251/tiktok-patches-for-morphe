@@ -237,6 +237,7 @@ public final class ThemeEngine {
         applying = true;
 
         try {
+            ShopSurface.apply(activity);
             if (activity.getClass().getName().endsWith(".SparkActivity")) {
                 SparkPanel.apply(activity);
                 return;

@@ -41,8 +41,10 @@ final class FeedOverlayContrast {
     private FeedOverlayContrast() { }
 
     static void friends(ViewGroup header) {
-        // Only the header gets a scrim, never the avatars or full-screen pager.
-        Shade.apply(header, 1);
+        // The native row starts after a left margin. A shade on the row leaves
+        // a hard step across the video. The title shadow and search outline
+        // already provide contrast independently of the moving picture.
+        Shade.apply(header, CLEAR);
     }
 
     static void beforeDraw(ViewGroup pager) {
@@ -427,10 +429,6 @@ final class FeedOverlayContrast {
                 fill = new android.graphics.drawable.GradientDrawable(
                         android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                         new int[]{0x00000000, 0x85000000, 0xBB000000});
-            } else if (type == 1) {
-                fill = new android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{0x99000000, 0xb8000000, 0xb3000000, 0x53000000});
             } else {
                 GradientDrawable label = new GradientDrawable();
                 label.setColor(0xa6000000);

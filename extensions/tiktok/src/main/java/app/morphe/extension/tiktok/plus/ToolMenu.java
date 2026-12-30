@@ -124,6 +124,25 @@ final class ToolMenu {
         bubble.clear();
     }
 
+    // Keep the shortcut below the native controls even for a position saved
+    // before the header was reserved. Only a deliberate drag changes prefs.
+    static float shortcutY(View root, int size, float target) {
+        float dp = root.getResources().getDisplayMetrics().density;
+        int top = root.getPaddingTop();
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            android.view.WindowInsets insets = root.getRootWindowInsets();
+            if (insets != null) {
+                int status = android.os.Build.VERSION.SDK_INT >= 30
+                        ? insets.getInsets(android.view.WindowInsets.Type.statusBars()
+                                | android.view.WindowInsets.Type.displayCutout()).top
+                        : insets.getSystemWindowInsetTop();
+                top = Math.max(top, status);
+            }
+        }
+        int floor = Math.max(0, root.getHeight() - 2 * size);
+        return Math.min(floor, Math.max(top + Math.round(62 * dp), target));
+    }
+
     static void update(Activity a, View root) {
         SharedPreferences prefs = BlueTools.preferences(a);
         if (prefs.getBoolean("hide", false) || ToolDialog.owns(root) || !(root instanceof FrameLayout)
@@ -158,7 +177,7 @@ final class ToolMenu {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size, Gravity.LEFT | Gravity.TOP);
         ((FrameLayout) root).addView(v, lp);
         v.setX(prefs.getFloat("left", .025f) * (root.getWidth() - size));
-        v.setY(prefs.getFloat("top", .36f) * (root.getHeight() - size));
+        v.setY(shortcutY(root, size, prefs.getFloat("top", .36f) * (root.getHeight() - size)));
         v.setOnTouchListener(new View.OnTouchListener() {
             float x, y, startX, startY;
             boolean dragging;
@@ -174,7 +193,7 @@ final class ToolMenu {
                         if (Math.hypot(dx, dy) > ViewConfiguration.get(a).getScaledTouchSlop()) dragging = true;
                         if (!dragging) break;
                         v.setX(Math.max(0, Math.min(root.getWidth() - size, startX + dx)));
-                        v.setY(Math.max(size, Math.min(root.getHeight() - 2 * size, startY + dy)));
+                        v.setY(shortcutY(root, size, startY + dy));
                         break;
                     case MotionEvent.ACTION_UP:
                         if (!dragging) v.performClick();
