@@ -113,8 +113,16 @@ public class FeedActionSheetTest {
         FrameLayout list = block(host, "x02");
         list.setBackgroundColor(Color.WHITE);
         FrameLayout repost = block(list, "nsk");
+        ImageView repostIcon = add(block(repost, "upvote_entrance_img_container"),
+                "upvote_entrance_img", new ImageView(activity));
+        repostIcon.setImageTintList(ColorStateList.valueOf(Color.YELLOW));
         TextView label = add(repost, "upvote_entrance_tv", new TextView(activity));
         label.setTextColor(Color.BLACK);
+        ImageView arrow = new ImageView(activity);
+        repost.addView(arrow);
+        repost.layout(0, 0, 366, 56);
+        label.layout(64, 18, 338, 38);
+        arrow.layout(338, 20, 354, 36);
         FrameLayout row = block(list, "nsj");
         ImageView photo = add(row, "e5a", new ImageView(activity));
         TextView contact = new TextView(activity);
@@ -132,6 +140,8 @@ public class FeedActionSheetTest {
         assertEquals(ThemeEngine.textColor(activity), title.getCurrentTextColor());
         assertEquals(ThemeEngine.textColor(activity), label.getCurrentTextColor());
         assertEquals(ThemeEngine.textColor(activity), contact.getCurrentTextColor());
+        assertEquals(ThemeEngine.textColor(activity), arrow.getImageTintList().getDefaultColor());
+        assertEquals(Color.YELLOW, repostIcon.getImageTintList().getDefaultColor());
         assertNull(brand.getImageTintList());
         assertNull(photo.getImageTintList());
         assertEquals(Color.MAGENTA, confirm.getBackgroundTintList().getDefaultColor());
@@ -139,5 +149,9 @@ public class FeedActionSheetTest {
         ThemePanelContrast.restore(window);
         assertEquals(Color.BLACK, title.getCurrentTextColor());
         assertEquals(Color.BLACK, contact.getCurrentTextColor());
+        assertNull(arrow.getImageTintList());
+        arrow.layout(338, 0, 394, 56);
+        assertTrue(FeedActionSheet.apply(window, body, null, share));
+        assertNull(arrow.getImageTintList());
     }
 }

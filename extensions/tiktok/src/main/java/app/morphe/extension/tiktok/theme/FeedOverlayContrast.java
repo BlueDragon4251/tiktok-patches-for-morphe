@@ -184,8 +184,11 @@ final class FeedOverlayContrast {
             }
             // Only the repost label gets a backing. Its avatar and reshare
             // button are independent controls inside the same animated row.
+            // In the expanded variant 03Im holds the avatar and 0OKf the label.
             if (parentRole == VIDEO && id == View.NO_ID && view instanceof TextView
-                    && "03Im".equals(group.getClass().getSimpleName())
+                    && ("03Im".equals(group.getClass().getSimpleName())
+                        || ("0OKf".equals(group.getClass().getSimpleName())
+                            && "TuxTextView".equals(view.getClass().getSimpleName())))
                     && group.getParent() instanceof View && "0OKY".equals(group.getParent().getClass().getSimpleName())
                     && group.getParent().getParent() instanceof View
                     && group.getParent().getParent().getParent() instanceof View

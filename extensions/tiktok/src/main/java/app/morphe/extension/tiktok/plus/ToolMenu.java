@@ -126,8 +126,7 @@ final class ToolMenu {
 
     // Keep the shortcut below the native controls even for a position saved
     // before the header was reserved. Only a deliberate drag changes prefs.
-    static float shortcutY(View root, int size, float target) {
-        float dp = root.getResources().getDisplayMetrics().density;
+    private static int statusInset(View root) {
         int top = root.getPaddingTop();
         if (android.os.Build.VERSION.SDK_INT >= 23) {
             android.view.WindowInsets insets = root.getRootWindowInsets();
@@ -139,8 +138,36 @@ final class ToolMenu {
                 top = Math.max(top, status);
             }
         }
-        int floor = Math.max(0, root.getHeight() - 2 * size);
-        return Math.min(floor, Math.max(top + Math.round(62 * dp), target));
+        return top;
+    }
+
+    static float shortcutY(View root, int size, float target) {
+        float dp = root.getResources().getDisplayMetrics().density;
+        int bottom = Math.max(0, root.getHeight() - 2 * size);
+        return Math.min(bottom, Math.max(statusInset(root) + Math.round(62 * dp), target));
+    }
+
+    // Both Shop pages have a heading immediately below the toolbar. Use the
+    // empty space between Back and the title for a shortcut docked at top left.
+    private static void shopSlot(Activity a, View root, TextView shortcut) {
+        String page = a.getClass().getName();
+        boolean inbox = page.endsWith(".ecommerce.base.messagecenter.MessageCenterActivity");
+        if (!inbox && !page.equals("com.bytedance.hybrid.spark.page.SparkActivity")) return;
+        float dp = root.getResources().getDisplayMetrics().density;
+        if (shortcut.isPressed() || shortcut.getX() >= 52 * dp || root.getWidth() < 320 * dp
+                || root != a.getWindow().getDecorView()) return;
+        int status = statusInset(root);
+        if (Math.abs(shortcut.getY() - status - 62 * dp) > 2 * dp) return;
+        if (inbox) {
+            View title = root.findViewById(0x7f0a5257);
+            if (!(title instanceof TextView) || !"TikTok Shop".contentEquals(((TextView) title).getText())
+                    || title.getWidth() <= 0 || (root.getWidth() - title.getWidth()) / 2f < 108 * dp) return;
+        } else {
+            View sheet = root.findViewById(0x7f0a072f);
+            if (sheet == null || !sheet.isShown() || sheet.findViewById(0x7f0a177c) == null) return;
+        }
+        shortcut.setX(62 * dp);
+        shortcut.setY(status + 5 * dp);
     }
 
     static void update(Activity a, View root) {
@@ -156,6 +183,7 @@ final class ToolMenu {
         String label = n > 0 ? "P" + n : "BI";
         if (view != null && view.getParent() == root) {
             if (!label.contentEquals(view.getText())) view.setText(label);
+            shopSlot(a, root, view);
             return;
         }
         detach();
@@ -178,12 +206,14 @@ final class ToolMenu {
         ((FrameLayout) root).addView(v, lp);
         v.setX(prefs.getFloat("left", .025f) * (root.getWidth() - size));
         v.setY(shortcutY(root, size, prefs.getFloat("top", .36f) * (root.getHeight() - size)));
+        shopSlot(a, root, v);
         v.setOnTouchListener(new View.OnTouchListener() {
             float x, y, startX, startY;
             boolean dragging;
             @Override public boolean onTouch(View target, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
+                        v.setPressed(true);
                         x = event.getRawX(); y = event.getRawY();
                         startX = v.getX(); startY = v.getY();
                         dragging = false;
@@ -196,9 +226,13 @@ final class ToolMenu {
                         v.setY(shortcutY(root, size, startY + dy));
                         break;
                     case MotionEvent.ACTION_UP:
+                        v.setPressed(false);
                         if (!dragging) v.performClick();
                         else prefs.edit().putFloat("left", v.getX() / Math.max(1, root.getWidth() - size))
                                 .putFloat("top", v.getY() / Math.max(1, root.getHeight() - size)).apply();
+                        break;
+                    case MotionEvent.ACTION_CANCEL:
+                        v.setPressed(false);
                         break;
                     default: break;
                 }

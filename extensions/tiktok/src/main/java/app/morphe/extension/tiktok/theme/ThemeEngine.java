@@ -162,6 +162,11 @@ public final class ThemeEngine {
             if (activity.getClass().getName().endsWith(".SparkActivity")) {
                 decor.postDelayed(() -> safeApplyActivity(activity), 3400L);
                 decor.postDelayed(() -> safeApplyActivity(activity), 5200L);
+                // Lynx can finish mounting order cards after the first network response.
+                decor.postDelayed(() -> {
+                    if (!activity.isFinishing() && !activity.isDestroyed()
+                            && decor.isAttachedToWindow() && decor.hasWindowFocus()) ShopSurface.apply(activity);
+                }, 8500L);
             }
         } catch (Throwable throwable) {
             safeDebug("BlueIT Theme Engine scheduling failed", throwable);

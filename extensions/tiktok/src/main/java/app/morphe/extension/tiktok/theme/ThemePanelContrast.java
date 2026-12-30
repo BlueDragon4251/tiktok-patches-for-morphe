@@ -1274,11 +1274,24 @@ final class ThemePanelContrast {
         int divider = ThemeEngine.dividerColor(list.getContext());
         for (int i = 0; i < list.getChildCount(); i++) {
             View row = list.getChildAt(i);
-            if (friends && "nsk".equals(name(row))) {
+            if (friends && row instanceof ViewGroup && "nsk".equals(name(row))) {
                 View label = part(row, "upvote_entrance_tv");
                 if (label instanceof TextView && !(label instanceof EditText)) {
                     tintBacking(row, base);
                     ink((TextView) label, text);
+                    // Only the small trailing chevron. The yellow repost image is in a separate leading slot.
+                    ViewGroup entry = (ViewGroup) row;
+                    int last = entry.getChildCount() - 1;
+                    if (last > 0 && entry.getChildAt(last - 1) == label) {
+                        View arrow = entry.getChildAt(last);
+                        float limit = 24 * row.getResources().getDisplayMetrics().density;
+                        if (arrow instanceof ImageView && name(arrow).isEmpty()
+                                && arrow.getVisibility() == View.VISIBLE && arrow.getLeft() >= label.getRight()
+                                && arrow.getWidth() > 0 && arrow.getWidth() <= limit
+                                && arrow.getHeight() > 0 && arrow.getHeight() <= limit) {
+                            glyph((ImageView) arrow, text);
+                        }
+                    }
                 }
                 continue;
             }

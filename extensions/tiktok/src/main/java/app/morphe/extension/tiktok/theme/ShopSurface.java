@@ -113,12 +113,15 @@ final class ShopSurface {
     // Keep references to API 33 types out of the native inbox path on older devices.
     private static final class Orders {
         private static final Map<View, Orders> ACTIVE = new WeakHashMap<>();
+        private static final Map<View, Integer> LAST = new WeakHashMap<>();
         private static final int LIGHT = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                 | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         final WeakReference<View> cards, header;
+        final Map<View, android.graphics.drawable.ColorDrawable> layers = new WeakHashMap<>();
         final int nativeIcons;
         int background, surface, ink;
         float[] exclusions;
+        RenderEffect bodyEffect, barEffect;
 
         private Orders(View rows, View bar, WindowInsetsController controller) {
             cards = new WeakReference<>(rows);
@@ -126,35 +129,62 @@ final class ShopSurface {
             nativeIcons = controller == null ? 0 : controller.getSystemBarsAppearance() & LIGHT;
         }
 
-        private static ViewGroup child(View parent, String type) {
+        private static void stage(View root, int code) {
+            // Only a stage number. No layout dump, page content, errors or identifiers.
+            Integer last = LAST.put(root, code);
+            if (last == null || last != code) android.util.Log.d("BlueIT-Shop", "stage " + code);
+        }
+
+        private static View child(View parent, String type) {
             if (!(parent instanceof ViewGroup)) return null;
             ViewGroup group = (ViewGroup) parent;
             for (int i = 0; i < Math.min(group.getChildCount(), 12); i++) {
                 View v = group.getChildAt(i);
-                if (v instanceof ViewGroup && v.getVisibility() == View.VISIBLE
-                        && type.equals(v.getClass().getSimpleName())) return (ViewGroup) v;
+                if (v.getVisibility() == View.VISIBLE && type.equals(v.getClass().getName())) return v;
             }
             return null;
         }
 
+        private static final String LYNX_VIEW = "com.lynx.tasm.behavior.ui.view.AndroidView";
+
         static void apply(View root, boolean enabled) {
+            try {
+                bind(root, enabled);
+            } catch (RuntimeException | LinkageError ignored) {
+                stage(root, 30);
+                Orders active = ACTIVE.remove(root);
+                if (active != null) active.restore(root);
+            }
+        }
+
+        private static void bind(View root, boolean enabled) {
             Orders active = ACTIVE.get(root);
             View frame = enabled ? root.findViewById(0x7f0a0180) : null;
-            ViewGroup renderer = child(child(frame, "0BED"), "0D60");
-            ViewGroup sheet = child(child(child(renderer, "1UKl"), "1Ohd"), "1OhT");
-            ViewGroup slot = child(sheet, "1Swi");
-            ViewGroup header = child(renderer, "AndroidView");
-            float[] clips = sheet != null && sheet.getId() == 0x7f0a072f
-                    && slot != null && slot.getId() == 0x7f0a177c
-                    && header != null && header.getTop() == 0 && header.getWidth() == sheet.getWidth()
-                    && sheet.isShown() && sheet.isHardwareAccelerated()
-                    ? tracking(sheet, child(slot, "1OJq")) : null;
+            View renderer = child(child(frame, "X.0BED"), "X.0D60");
+            View content = child(child(renderer, "X.1UKl"), "X.1Ohd");
+            // The order and recommendation sections live in the same scroller. Only
+            // the former has this direct pair of IDs. Never apply to the scroller.
+            View rows = content == null ? null : content.findViewById(0x7f0a072f);
+            ViewGroup sheet = rows instanceof ViewGroup && rows.getParent() == content ? (ViewGroup) rows : null;
+            View slot = sheet == null ? null : sheet.findViewById(0x7f0a177c);
+            View column = slot != null && slot.getParent() == sheet ? child(slot, "X.1OJq") : null;
+            View header = child(renderer, LYNX_VIEW);
+            if (header != null && (header.getTop() != 0 || header.getWidth() != renderer.getWidth()
+                    || header.getHeight() >= renderer.getHeight() / 4)) header = null;
+            View[] protectedViews = new View[8];
+            float[] clips = column instanceof ViewGroup && sheet != null && sheet.isShown()
+                    && sheet.isHardwareAccelerated() ? tracking(sheet, (ViewGroup) column, protectedViews) : null;
             if (active != null && (clips == null || active.cards.get() != sheet || active.header.get() != header)) {
                 ACTIVE.remove(root);
                 active.restore(root);
                 active = null;
             }
-            if (clips == null) return;
+            if (clips == null) {
+                if (enabled && frame != null)
+                    stage(root, renderer == null ? 9 : content == null ? 10 : sheet == null ? 11 : column == null ? 12
+                            : !sheet.isShown() || !sheet.isHardwareAccelerated() ? 13 : 14);
+                return;
+            }
             if (active == null) {
                 active = new Orders(sheet, header, root.getWindowInsetsController());
                 ACTIVE.put(root, active);
@@ -162,24 +192,46 @@ final class ShopSurface {
             int bg = ThemeEngine.backgroundColor(root.getContext()) | Color.BLACK;
             int fg = ThemeEngine.textColor(root.getContext()) | Color.BLACK;
             int panel = ThemeEngine.compositeOver(ThemeEngine.surfaceColor(root.getContext()), bg);
-            if (active.background != bg || active.surface != panel || active.ink != fg
-                    || !Arrays.equals(clips, active.exclusions)) {
-                RenderEffect body = effect(bg, panel, fg, clips);
-                RenderEffect bar = effect(bg, bg, fg, new float[clips.length]);
-                sheet.setRenderEffect(body);
-                header.setRenderEffect(bar);
+            boolean changed = active.background != bg || active.surface != panel || active.ink != fg
+                    || !Arrays.equals(clips, active.exclusions);
+            if (changed) {
+                active.releaseLayers();
+                try {
+                    active.bodyEffect = effect(bg, panel, fg, clips);
+                    active.barEffect = header == null ? null : effect(bg, bg, fg, new float[0]);
+                } catch (RuntimeException | LinkageError unsupported) {
+                    active.bodyEffect = active.barEffect = null;
+                }
                 active.background = bg;
                 active.surface = panel;
                 active.ink = fg;
                 active.exclusions = clips;
             }
-            ThemePanelContrast.sparkInsets(root, sheet);
-            ThemeEngine.updateSystemBarIconContrast(root, bg, panel);
+            if (active.bodyEffect != null) {
+                try {
+                    // Reassert after a Lynx rebind even when all dimensions stayed constant.
+                    sheet.setRenderEffect(active.bodyEffect);
+                    if (header != null) header.setRenderEffect(active.barEffect);
+                    stage(root, header == null ? 21 : 20);
+                } catch (RuntimeException | LinkageError unsupported) {
+                    active.bodyEffect = active.barEffect = null;
+                }
+            }
+            if (active.bodyEffect == null) {
+                sheet.setRenderEffect(null);
+                if (header != null) header.setRenderEffect(null);
+                active.hardware(sheet, header, protectedViews);
+                stage(root, active.layers.containsKey(sheet) ? 22 : 23);
+            }
+            try {
+                ThemePanelContrast.sparkInsets(root, sheet);
+                ThemeEngine.updateSystemBarIconContrast(root, bg, panel);
+            } catch (RuntimeException | LinkageError ignored) { stage(root, 31); }
         }
 
         // Match a horizontal delivery tracker with two stacked action buttons and an item thumbnail.
         // Coordinates are local to the moving order card, never to the screen or the suggestions list.
-        private static float[] tracking(ViewGroup sheet, ViewGroup column) {
+        private static float[] tracking(ViewGroup sheet, ViewGroup column, View[] protectedViews) {
             if (column == null || column.getWidth() <= 0) return null;
             float[] clips = new float[8 * 4];
             boolean actions = false;
@@ -193,26 +245,28 @@ final class ShopSurface {
                     View row = group.getChildAt(j);
                     if (!(row instanceof ViewGroup) || row.getWidth() < width * .8f) continue;
                     ViewGroup card = (ViewGroup) row;
-                    View timeline = child(card, "0DXh");
+                    View timeline = child(card, "X.0DXh");
                     boolean tracker = timeline != null && timeline.getWidth() >= width * .8f
-                            && child(child(timeline, "0HNl"), "0HNd") != null;
+                            && child(child(timeline, "X.0HNl"), "X.0HNd") != null;
                     int buttons = 0;
                     for (int k = 0; k < Math.min(card.getChildCount(), 20); k++) {
                         View item = card.getChildAt(k);
                         if (item.getVisibility() != View.VISIBLE
-                                || !"AndroidView".equals(item.getClass().getSimpleName())) continue;
+                                || !LYNX_VIEW.equals(item.getClass().getName())) continue;
                         if (tracker && item.getTop() >= timeline.getBottom() && item.getWidth() >= width * .75f) {
-                            if (++buttons == 1) exclude(sheet, item, clips, 0);
+                            if (++buttons == 1) protectedViews[0] = item;
                             if (buttons == 2) actions = true;
                         } else if (item.getWidth() > width * .14f && item.getWidth() < width * .42f
                                 && Math.abs(item.getWidth() - item.getHeight()) <= 3) {
                             if (count == 8) return null;
-                            exclude(sheet, item, clips, count++);
+                            protectedViews[count++] = item;
                         }
                     }
                 }
             }
-            return actions && count > 1 ? clips : null;
+            if (!actions || count < 2) return null;
+            for (int i = 0; i < count; i++) exclude(sheet, protectedViews[i], clips, i);
+            return Arrays.copyOf(clips, 4 * count);
         }
 
         private static void exclude(ViewGroup parent, View view, float[] clips, int n) {
@@ -229,11 +283,16 @@ final class ShopSurface {
 
         private static RenderEffect effect(int bg, int panel, int fg, float[] clips) {
             // Lynx flattens labels and fills into the same node. Recolour neutral pixels only.
-            RuntimeShader shader = new RuntimeShader(
-                    "uniform shader src; uniform float3 base, surface, ink; uniform float4 boxes[8];" +
-                    "half4 main(float2 p){ half4 c=src.eval(p);" +
-                    "for(int i=0;i<8;i++){float4 r=boxes[i];" +
-                    "if(p.x>=r.x && p.y>=r.y && p.x<r.z && p.y<r.w) return c;}" +
+            // Some Android implementations reject bulk writes to arrays of vector uniforms.
+            StringBuilder uniforms = new StringBuilder(), exclusions = new StringBuilder();
+            for (int i = 0; i < clips.length; i += 4) {
+                uniforms.append("uniform float4 box").append(i).append(";");
+                exclusions.append("{float4 r=box").append(i)
+                        .append(";if(p.x>=r.x && p.y>=r.y && p.x<r.z && p.y<r.w) return c;}");
+            }
+            RuntimeShader shader = new RuntimeShader("uniform shader src;" +
+                    "uniform float3 base; uniform float3 surface; uniform float3 ink;" + uniforms +
+                    "half4 main(float2 p){ half4 c=src.eval(p);" + exclusions +
                     "float3 rgb=c.rgb+(1.0-c.a); float hi=max(max(rgb.r,rgb.g),rgb.b);" +
                     "float lo=min(min(rgb.r,rgb.g),rgb.b);" +
                     "float v=dot(rgb,float3(0.299,0.587,0.114));" +
@@ -243,8 +302,47 @@ final class ShopSurface {
             uniform(shader, "base", bg);
             uniform(shader, "surface", panel);
             uniform(shader, "ink", fg);
-            shader.setFloatUniform("boxes", clips);
+            for (int i = 0; i < clips.length; i += 4)
+                shader.setFloatUniform("box" + i, clips[i], clips[i + 1], clips[i + 2], clips[i + 3]);
             return RenderEffect.createRuntimeShaderEffect(shader, "src");
+        }
+
+        // A hardware layer also works when RuntimeShader is unavailable. The same
+        // inversion on nested photos and the primary action cancels the outer one.
+        private void hardware(View sheet, View bar, View[] protectedViews) {
+            for (View part : protectedViews) {
+                if (part != null && !layers.containsKey(part)) {
+                    releaseLayers();
+                    break;
+                }
+            }
+            if (!layers.isEmpty() || sheet.getLayerType() != View.LAYER_TYPE_NONE) return;
+            android.graphics.Paint paint = new android.graphics.Paint();
+            paint.setColorFilter(new android.graphics.ColorMatrixColorFilter(new float[] {
+                    -1, 0, 0, 0, 255, 0, -1, 0, 0, 255, 0, 0, -1, 0, 255, 0, 0, 0, 1, 0
+            }));
+            for (View part : protectedViews) if (part != null) layer(part, paint, false);
+            layer(sheet, paint, true);
+            if (bar != null) layer(bar, paint, true);
+        }
+
+        private void layer(View target, android.graphics.Paint paint, boolean opaque) {
+            if (target.getLayerType() != View.LAYER_TYPE_NONE) return;
+            android.graphics.drawable.ColorDrawable backing = opaque && target.getBackground() == null
+                    ? new android.graphics.drawable.ColorDrawable(Color.WHITE) : null;
+            layers.put(target, backing);
+            if (backing != null) target.setBackground(backing);
+            target.setLayerType(View.LAYER_TYPE_HARDWARE, paint);
+        }
+
+        private void releaseLayers() {
+            for (Map.Entry<View, android.graphics.drawable.ColorDrawable> item : layers.entrySet()) {
+                View view = item.getKey();
+                if (view == null) continue;
+                if (view.getLayerType() == View.LAYER_TYPE_HARDWARE) view.setLayerType(View.LAYER_TYPE_NONE, null);
+                if (item.getValue() != null && view.getBackground() == item.getValue()) view.setBackground(null);
+            }
+            layers.clear();
         }
 
         private static void uniform(RuntimeShader shader, String name, int color) {
@@ -252,6 +350,7 @@ final class ShopSurface {
         }
 
         private void restore(View root) {
+            releaseLayers();
             View sheet = cards.get(), bar = header.get();
             if (sheet != null) sheet.setRenderEffect(null);
             if (bar != null) bar.setRenderEffect(null);
