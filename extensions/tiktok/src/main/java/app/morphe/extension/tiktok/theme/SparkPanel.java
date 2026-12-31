@@ -140,12 +140,21 @@ public final class SparkPanel {
             int bg = ThemeEngine.backgroundColor(activity) | Color.BLACK;
             int fg = ThemeEngine.textColor(activity) | Color.BLACK;
             binding.update(window, frame, bg, fg);
+            View host = "0BED".equals(frame.getClass().getSimpleName()) ? frame : child(frame, "0BED");
+            binding.history(host == null ? null : child(host, "WebKitView"));
         } catch (RuntimeException | LinkageError ignored) {
             Binding binding = ACTIVE.remove(activity);
             if (binding != null) {
                 try { binding.restore(activity.getWindow()); } catch (RuntimeException | LinkageError ignoredAgain) { }
             }
         }
+    }
+
+    // A WebKit route change can finish between two of the normal panel
+    // scans, without a new Android layout or another frame afterwards.
+    static void webDraw(Activity activity) {
+        Binding binding = ACTIVE.get(activity);
+        if (binding != null && binding.browserRef != null) binding.queueCheck();
     }
 
     private static View frame(View root, Activity activity) {
@@ -205,10 +214,55 @@ public final class SparkPanel {
                 MATCHED.put(browser, true);
                 apply(activity);
             };
-            Class<?> type = browser instanceof WebView ? WebView.class : browser.getClass();
-            type.getMethod("evaluateJavascript", String.class, android.webkit.ValueCallback.class)
-                    .invoke(browser, CENTER_MENU, result);
+            evaluate(browser, CENTER_MENU, result);
         } catch (ReflectiveOperationException | RuntimeException ignored) { }
+    }
+
+    private static void evaluate(View browser, String script, android.webkit.ValueCallback<String> result)
+            throws ReflectiveOperationException {
+        Class<?> type = browser instanceof WebView ? WebView.class : browser.getClass();
+        type.getMethod("evaluateJavascript", String.class, android.webkit.ValueCallback.class)
+                .invoke(browser, script, result);
+    }
+
+    // In 48.4.2, #video-list is drawn inside the same WebKit plane as the
+    // toolbar. A colour matrix applied to that plane cannot preserve cover
+    // pixels. Style only the surrounding chrome in this one activity-center
+    // view, including the sticky banner. Only the presence of the grid is
+    // returned, never an entry, image source or text.
+    private static final String STYLE_ID = "blueit-watch-chrome";
+    private static final String HISTORY_SCOPE =
+            "const h=location.hostname,p=location.protocol;"
+            + "if(p!=='file:'&&p!=='about:'&&(p!=='https:'||"
+            + "!/(^|[.])(tiktok[.]com|tiktokcdn[.]com|tiktokv[.]com|ttwstatic[.]com)$/.test(h)))return false;";
+    private static final String CLEAR_HISTORY_STYLE =
+            "(()=>{" + HISTORY_SCOPE + "document.querySelector('style#" + STYLE_ID + "')?.remove()})()";
+
+    static String historyStyle(int background, int foreground) {
+        String bg = cssColor(background), fg = cssColor(foreground);
+        String css = "html:has(#root #video-list),html:has(#root #video-list) body,"
+                + "#root:has(#video-list),#root :has(#video-list),"
+                + "#root:has(#video-list) > :first-child,#root:has(#video-list) #top-banner"
+                + "{background-color:" + bg + "!important;color:" + fg + "!important}"
+                + "#root:has(#video-list) :not(#video-list,#video-list *)"
+                + "{color:" + fg + "!important}"
+                + "#root:has(#video-list) :is(header,[role=banner],nav)"
+                + "{background-color:" + bg + "!important}"
+                + "#root:has(#video-list) svg:not(#video-list *,[fill=none]),"
+                + "#root:has(#video-list) svg [fill]:not(#video-list *,[fill=none],[fill=transparent])"
+                + "{fill:currentColor!important}";
+        return "(()=>{" + HISTORY_SCOPE + "const d=document,s=d.querySelector('style#" + STYLE_ID + "');"
+                + "if(!d.head||!d.querySelector('#root #video-list')||!d.querySelector('#root #top-banner'))"
+                + "{if(s)s.remove();return false}"
+                + "if(!CSS.supports('selector(:has(*))'))return true;"
+                + "const el=s||d.createElement('style'),css='" + css + "';"
+                + "if(!s){el.id='" + STYLE_ID + "';d.head.appendChild(el)}"
+                + "if(el.textContent!==css)el.textContent=css;"
+                + "return true})()";
+    }
+
+    private static String cssColor(int color) {
+        return "#" + Integer.toHexString(color | Color.BLACK).substring(2);
     }
 
     private static boolean activityCenter(Activity activity, View browser) {
@@ -375,11 +429,22 @@ public final class SparkPanel {
         return paint;
     }
 
-    private static final class Binding {
+    static final class Binding {
         final WeakReference<View> target;
         final int nativeStatus, nativeNav, nativeIcons;
         ColorDrawable backing;
         int bg, fg;
+        private WeakReference<View> browserRef;
+        private String style;
+        private boolean media;
+        private long nextCheck;
+        private int request;
+        private boolean queued;
+        private final Runnable check = () -> {
+            queued = false;
+            View browser = browserRef == null ? null : browserRef.get();
+            if (browser != null && browser.isAttachedToWindow() && browser.isShown()) history(browser);
+        };
 
         Binding(View frame, Window window) {
             target = new WeakReference<>(frame);
@@ -389,11 +454,15 @@ public final class SparkPanel {
         }
 
         void update(Window window, View frame, int background, int foreground) {
-            if (bg != background || fg != foreground || frame.getLayerType() != View.LAYER_TYPE_HARDWARE) {
-                if (frame.getBackground() == null) frame.setBackground(backing = new ColorDrawable(Color.WHITE));
-                frame.setLayerType(View.LAYER_TYPE_HARDWARE, palette(background, foreground));
+            if (bg != background || fg != foreground) {
                 bg = background;
                 fg = foreground;
+                style = null;
+                nextCheck = 0;
+                request++;
+                paint(frame);
+            } else if (!media && frame.getLayerType() == View.LAYER_TYPE_NONE) {
+                paint(frame);
             }
             // The navigation/status protection is a sibling of the web content.
             ThemePanelContrast.sparkInsets(window.getDecorView(), frame);
@@ -402,7 +471,76 @@ public final class SparkPanel {
             icons(window, 0);
         }
 
+        private void paint(View frame) {
+            if (frame.getBackground() == null) frame.setBackground(backing = new ColorDrawable(Color.WHITE));
+            if (backing != null) backing.setColor(media ? bg : Color.WHITE);
+            if (media) frame.setLayerType(View.LAYER_TYPE_NONE, null);
+            else frame.setLayerType(View.LAYER_TYPE_HARDWARE, palette(bg, fg));
+        }
+
+        // The menu and the grid can share a WebView, including on Back.
+        // Re-use Spark's draw-triggered checks. No timers in the web document,
+        // JavaScript bridge, or access to the user's watch history.
+        void history(View browser) {
+            View frame = target.get();
+            if (frame == null) return;
+            if (browserRef != null && browserRef.get() != browser) {
+                clearHistory();
+                if (media) {
+                    media = false;
+                    paint(frame);
+                }
+            }
+            if (browser == null) return;
+            long now = SystemClock.uptimeMillis();
+            if (nextCheck > now) {
+                queueCheck();
+                return;
+            }
+            nextCheck = now + 200;
+            if (browserRef == null) browserRef = new WeakReference<>(browser);
+            if (queued) {
+                browser.removeCallbacks(check);
+                queued = false;
+            }
+            if (style == null) style = historyStyle(bg, fg);
+            int token = ++request;
+            try {
+                evaluate(browser, style, value -> {
+                    if (token != request || !browser.isAttachedToWindow()
+                            || browser.getRootView() != frame.getRootView()) return;
+                    boolean grid = "true".equals(value);
+                    if (grid != media) {
+                        media = grid;
+                        paint(frame);
+                    }
+                });
+            } catch (ReflectiveOperationException | RuntimeException ignored) { }
+        }
+
+        private void queueCheck() {
+            if (queued || browserRef == null) return;
+            View browser = browserRef.get();
+            if (browser != null && browser.isAttachedToWindow()) {
+                queued = browser.postDelayed(check, Math.max(0, nextCheck - SystemClock.uptimeMillis()));
+            }
+        }
+
+        private void clearHistory() {
+            request++;
+            nextCheck = 0;
+            View browser = browserRef == null ? null : browserRef.get();
+            browserRef = null;
+            queued = false;
+            if (browser != null) {
+                browser.removeCallbacks(check);
+                try { evaluate(browser, CLEAR_HISTORY_STYLE, null); }
+                catch (ReflectiveOperationException | RuntimeException ignored) { }
+            }
+        }
+
         void restore(Window window) {
+            clearHistory();
             ThemePanelContrast.restore(window.getDecorView());
             View frame = target.get();
             if (frame != null) {

@@ -732,7 +732,7 @@ public final class ThemeRealtimeUiGuard {
                     if (first || layout || now >= nextPanelScan) {
                         nextPanelScan = now + 280;
                         if (!first) SparkPanel.apply(activity);
-                    }
+                    } else SparkPanel.webDraw(activity);
                     dirty = false;
                     return true;
                 }
