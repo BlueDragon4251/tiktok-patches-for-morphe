@@ -1017,8 +1017,10 @@ final class ThemePanelContrast {
                 || "default".equals(ThemeStateStore.currentPreset(owner.getContext()))) return;
         try {
             for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
-                if (window == owner || !window.isShown() || !window.isAttachedToWindow()
-                        || !owner.getContext().getPackageName().equals(window.getContext().getPackageName())) continue;
+                if (window == owner || !owner.getContext().getPackageName()
+                        .equals(window.getContext().getPackageName())) continue;
+                ThemeRealtimeUiGuard.watchDialog(owner, window);
+                if (!window.isShown() || !window.isAttachedToWindow()) continue;
                 if (!nativeSheet(window) && !searchSheet(owner, window)) {
                     shareControls(window);
                 }
@@ -1080,9 +1082,19 @@ final class ThemePanelContrast {
     // shell. Identify the content before changing any part of the window.
     private static boolean nativeSheet(View window) {
         View actions = named(window, "q9v");
-        if (actions != null && actions.isShown() && above(actions, "yau") != null
-                && FeedActionSheet.apply(window, actions, named(actions, "cmc"), named(actions, "ehv"))) {
-            return true;
+        if (actions != null && actions.isShown() && above(actions, "yau") != null) {
+            View list = named(actions, "cmc");
+            if (FeedActionSheet.apply(window, actions, list, named(actions, "ehv"))) {
+                // The vertical list can draw before its first cm6 row is bound.
+                // Keep transparent gaps and the Friends carousel untouched.
+                if (list != null && list.isShown() && above(list, "kzv") != null
+                        && !"default".equals(ThemeStateStore.currentPreset(window.getContext()))) {
+                    ThemePanelContrast panel = new ThemePanelContrast(window.getContext());
+                    panel.fill(actions, true);
+                    panel.fill(list, true);
+                }
+                return true;
+            }
         }
         // A window can contain several TuxNavBars, including hidden ones. Start
         // at the actual app carousel and resolve its own enclosing sheet.
@@ -1373,8 +1385,18 @@ final class ThemePanelContrast {
         state.inset.setBounds(0, bottom, window.getWidth(), height);
     }
 
+    // A heading and the actual menu can arrive in separate layouts less than 240 ms
+    // apart. Only the dialog guard's bounded opening passes bypass the normal debounce.
+    static void dialogLayout(View owner, View window) {
+        NEXT.remove(window);
+        if (!nativeSheet(window) && !searchSheet(owner, window)) fixedHeading(window);
+    }
+
     static void recognizeDialog(View window) {
-        if (nativeSheet(window)) return;
+        if (!nativeSheet(window)) fixedHeading(window);
+    }
+
+    private static void fixedHeading(View window) {
         // Only fixed TikTok headings, no matching on recipient names or text in input fields.
         java.util.ArrayDeque<View> queue = new java.util.ArrayDeque<>();
         queue.add(window);

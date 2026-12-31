@@ -4,9 +4,12 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
@@ -20,6 +23,7 @@ import android.text.TextPaint;
 import android.text.style.CharacterStyle;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
@@ -37,6 +41,7 @@ final class FeedOverlayContrast {
 
     private static final Map<View, Watch> WATCHED = new WeakHashMap<>();
     private static final Map<View, Dimmed> DIMMED = new WeakHashMap<>();
+    private static final Map<ViewGroup, Repost> REPOSTS = new WeakHashMap<>();
 
     private FeedOverlayContrast() { }
 
@@ -57,9 +62,12 @@ final class FeedOverlayContrast {
 
     // DetailActivity uses the same feed cells for offline videos but has no home pager.
     static void refresh(ViewGroup pager) {
-        if ("default".equals(ThemeStateStore.currentPreset(pager.getContext()))) {
+        String preset = ThemeStateStore.currentPreset(pager.getContext());
+        if ("default".equals(preset)) {
             for (Watch watch : WATCHED.values()) watch.remove();
             WATCHED.clear();
+            for (Repost repost : REPOSTS.values()) repost.restore();
+            REPOSTS.clear();
             for (Map.Entry<View, Dimmed> entry : DIMMED.entrySet()) {
                 View v = entry.getKey();
                 if (v != null) entry.getValue().restore(v);
@@ -86,7 +94,7 @@ final class FeedOverlayContrast {
             }
             return;
         }
-        apply(pager, 0, 0);
+        apply(pager, 0, 0, preset);
     }
 
     private static boolean homePager(ViewGroup pager) {
@@ -156,7 +164,7 @@ final class FeedOverlayContrast {
         return parentRole;
     }
 
-    private static void apply(ViewGroup group, int parentRole, int depth) {
+    private static void apply(ViewGroup group, int parentRole, int depth, String preset) {
         if (depth > 80) return;
         for (int i = 0; i < group.getChildCount(); i++) {
             View view = group.getChildAt(i);
@@ -182,19 +190,22 @@ final class FeedOverlayContrast {
                 role = LABEL;
                 Shade.apply(view, 0);
             }
-            // Only the repost label gets a backing. Its avatar and reshare
-            // button are independent controls inside the same animated row.
-            // In the expanded variant 03Im holds the avatar and 0OKf the label.
-            if (parentRole == VIDEO && id == View.NO_ID && view instanceof TextView
-                    && ("03Im".equals(group.getClass().getSimpleName())
-                        || ("0OKf".equals(group.getClass().getSimpleName())
-                            && "TuxTextView".equals(view.getClass().getSimpleName())))
-                    && group.getParent() instanceof View && "0OKY".equals(group.getParent().getClass().getSimpleName())
+            // The expanded repost draws the speech bubble and circular button on
+            // the two containers, not on their anonymous text and image children.
+            if (parentRole == VIDEO && id == View.NO_ID && (view instanceof TextView || view instanceof ImageView)
+                    && group.getParent() instanceof View && "X.0OKY".equals(group.getParent().getClass().getName())
                     && group.getParent().getParent() instanceof View
                     && group.getParent().getParent().getParent() instanceof View
                     && ((View) group.getParent().getParent().getParent()).getId() == 0x7f0a6b5e) {
-                role = LABEL;
-                Shade.apply(view, 0);
+                String part = group.getClass().getName();
+                if ("X.03Im".equals(part) && view instanceof TextView) {
+                    // The compact variant uses this slot for text; expanded uses an avatar.
+                    role = LABEL;
+                    Shade.apply(view, 0);
+                } else if (("X.0OKf".equals(part) && "com.bytedance.tux.input.TuxTextView".equals(view.getClass().getName()))
+                        || ("X.03K9".equals(part) && view.getClass() == ImageView.class)) {
+                    Repost.apply(group, view, preset);
+                }
             }
             if (role == TABS && id == 0x7f0a6d86 && view instanceof ViewGroup) {
                 clearFeedHeader((ViewGroup) view);
@@ -223,7 +234,7 @@ final class FeedOverlayContrast {
                     && view.getHeight() > 0 && view.getHeight() < group.getHeight() / 2) Shade.apply(view, 2);
             if (view instanceof ViewGroup) {
                 if (id != 0x7f0a2d2e && id != 0x7f0a29c6 && !ThemeNativeTargets.isOwned(view)) {
-                    apply((ViewGroup) view, role, depth + 1);
+                    apply((ViewGroup) view, role, depth + 1, preset);
                 }
             } else if (view instanceof TextView && (role == LABEL ||
                     // TUX assigns android.R.id.text1 to all four titles on 48.4.2.
@@ -303,6 +314,84 @@ final class FeedOverlayContrast {
         }
     }
 
+    // Keep TikTok's animated outline, tail and hit targets. Both the native shape
+    // and its glyph can be white. Mark just the glyph in the inner layer so the
+    // outer filter can separate it from any neutral backing, even a gradient.
+    static final class Repost implements View.OnAttachStateChangeListener {
+        private final WeakReference<ViewGroup> shape;
+        private final WeakReference<View> glyph;
+        private final String preset;
+
+        private Repost(ViewGroup shape, View glyph, String preset) {
+            this.shape = new WeakReference<>(shape);
+            this.glyph = new WeakReference<>(glyph);
+            this.preset = preset;
+        }
+
+        static void apply(ViewGroup shape, View glyph, String preset) {
+            Repost prior = REPOSTS.get(shape);
+            if (prior != null) {
+                if (prior.glyph.get() == glyph && prior.preset.equals(preset) && shape.getChildCount() == 1
+                        && shape.getLayerType() == View.LAYER_TYPE_HARDWARE
+                        && glyph.getLayerType() == View.LAYER_TYPE_HARDWARE) return;
+                REPOSTS.remove(shape);
+                prior.restore();
+            }
+            if (!shape.isHardwareAccelerated() || shape.getChildCount() != 1 || shape.getChildAt(0) != glyph
+                    || shape.getLayerType() != View.LAYER_TYPE_NONE || glyph.getLayerType() != View.LAYER_TYPE_NONE) return;
+            int surface = ThemeEngine.surfaceColor(shape.getContext());
+            int ink = ThemeEngine.textColor(shape.getContext());
+            Paint outer = new Paint();
+            outer.setColorFilter(new ColorMatrixColorFilter(palette(surface, ink, glyph instanceof ImageView)));
+            Paint inner = new Paint();
+            inner.setColorFilter(new PorterDuffColorFilter(Color.CYAN, PorterDuff.Mode.SRC_IN));
+            Repost pair = new Repost(shape, glyph, preset);
+            try {
+                shape.setLayerType(View.LAYER_TYPE_HARDWARE, outer);
+                glyph.setLayerType(View.LAYER_TYPE_HARDWARE, inner);
+                shape.addOnAttachStateChangeListener(pair);
+                glyph.addOnAttachStateChangeListener(pair);
+                REPOSTS.put(shape, pair);
+            } catch (RuntimeException ignored) {
+                pair.restore();
+            }
+        }
+
+        // B - R is zero for neutral pixels, 255 for cyan and interpolates
+        // smoothly on antialiased glyph edges. Transparent margins stay clear.
+        static float[] palette(int surface, int ink, boolean button) {
+            float[] matrix = new float[20];
+            for (int i = 0; i < 3; i++) {
+                int shift = 16 - i * 8;
+                int base = (surface >>> shift) & 255;
+                float delta = (((ink >>> shift) & 255) - base) / 255f;
+                matrix[i * 5] = -delta;
+                matrix[i * 5 + 2] = delta;
+                matrix[i * 5 + 4] = base;
+            }
+            // The button is much more translucent than the speech bubble.
+            matrix[18] = button ? 2f : 1f;
+            return matrix;
+        }
+
+        private void release(View view) {
+            if (view == null) return;
+            view.removeOnAttachStateChangeListener(this);
+            if (view.getLayerType() == View.LAYER_TYPE_HARDWARE) view.setLayerType(View.LAYER_TYPE_NONE, null);
+        }
+
+        private void restore() {
+            release(glyph.get());
+            release(shape.get());
+        }
+
+        @Override public void onViewAttachedToWindow(View view) { }
+        @Override public void onViewDetachedFromWindow(View view) {
+            REPOSTS.remove(shape.get());
+            restore();
+        }
+    }
+
     // Only rescan the three confirmed overlay subtrees at draw time. Never walk the
     // decor from a listener: the same window can contain comments and other sheets.
     private static final class Watch implements ViewTreeObserver.OnPreDrawListener,
@@ -327,12 +416,13 @@ final class FeedOverlayContrast {
             try {
                 ViewGroup view = ref.get();
                 if (view == null || !view.isShown()) return true;
-                if ("default".equals(ThemeStateStore.currentPreset(view.getContext()))) {
+                String preset = ThemeStateStore.currentPreset(view.getContext());
+                if ("default".equals(preset)) {
                     refresh(view);
                 } else {
                     if (role == TABS) clearFeedHeader(view);
                     if (role == ACTIONS) Shade.apply(view, 3);
-                    apply(view, role, 0);
+                    apply(view, role, 0, preset);
                 }
             } catch (Throwable ignored) { }
             return true;
