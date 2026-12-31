@@ -240,16 +240,24 @@ public final class SparkPanel {
 
     static String historyStyle(int background, int foreground) {
         String bg = cssColor(background), fg = cssColor(foreground);
+        // The fixed title has nested white backing views above #top-banner.
+        // Limit the backing overrides to chrome, leave the date picker and
+        // action states alone. A blank cover should show the grid's paper,
+        // without replacing its background-image, gradients or media pixels.
+        String scope = "#root:has(#video-list) ";
         String css = "html:has(#root #video-list),html:has(#root #video-list) body,"
-                + "#root:has(#video-list),#root :has(#video-list),"
-                + "#root:has(#video-list) > :first-child,#root:has(#video-list) #top-banner"
+                + "#root:has(#video-list),#root :has(#video-list),#root #video-list,"
+                + scope + "#top-banner," + scope + ":is(header,nav,[role=banner])"
                 + "{background-color:" + bg + "!important;color:" + fg + "!important}"
-                + "#root:has(#video-list) :not(#video-list,#video-list *)"
+                + scope + ":is(div,main,section):not(:has(#video-list),#video-list,#video-list *,"
+                + "#top-banner,#top-banner *,[role=dialog],[role=dialog] *)"
+                + "{background-color:transparent!important}"
+                + scope + ":not(#video-list,#video-list *,[role=dialog],[role=dialog] *)"
                 + "{color:" + fg + "!important}"
-                + "#root:has(#video-list) :is(header,[role=banner],nav)"
-                + "{background-color:" + bg + "!important}"
-                + "#root:has(#video-list) svg:not(#video-list *,[fill=none]),"
-                + "#root:has(#video-list) svg [fill]:not(#video-list *,[fill=none],[fill=transparent])"
+                + "#root #video-list :is(div,li,span,img,picture):not([role=button],[role=checkbox])"
+                + "{background-color:transparent!important}"
+                + scope + "svg:not(#video-list *,[fill=none]),"
+                + scope + "svg [fill]:not(#video-list *,[fill=none],[fill=transparent])"
                 + "{fill:currentColor!important}";
         return "(()=>{" + HISTORY_SCOPE + "const d=document,s=d.querySelector('style#" + STYLE_ID + "');"
                 + "if(!d.head||!d.querySelector('#root #video-list')||!d.querySelector('#root #top-banner'))"
@@ -510,10 +518,26 @@ public final class SparkPanel {
                     if (token != request || !browser.isAttachedToWindow()
                             || browser.getRootView() != frame.getRootView()) return;
                     boolean grid = "true".equals(value);
-                    if (grid != media) {
-                        media = grid;
-                        paint(frame);
+                    if (grid == media) return;
+                    // The script callback can precede WebKit's first painted
+                    // frame. Keep the existing layer until CSS has reached the
+                    // compositor instead of exposing a frame of white paper.
+                    if (grid && browser instanceof WebView && Build.VERSION.SDK_INT >= 23) {
+                        try {
+                            ((WebView) browser).postVisualStateCallback(token, new WebView.VisualStateCallback() {
+                                @Override public void onComplete(long id) {
+                                    if (id == request && browser.isAttachedToWindow()
+                                            && browser.getRootView() == frame.getRootView()) {
+                                        media = true;
+                                        paint(frame);
+                                    }
+                                }
+                            });
+                            return;
+                        } catch (RuntimeException ignored) { }
                     }
+                    media = grid;
+                    paint(frame);
                 });
             } catch (ReflectiveOperationException | RuntimeException ignored) { }
         }
