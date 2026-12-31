@@ -49,6 +49,23 @@ public class WatchHistoryThemeTest {
         }
     }
 
+    public static final class GridBrowser extends android.webkit.WebView {
+        String script;
+        ValueCallback<String> pending;
+        VisualStateCallback drawn;
+
+        GridBrowser(Context context) { super(context); }
+
+        @Override public void evaluateJavascript(String javascript, ValueCallback<String> callback) {
+            script = javascript;
+            pending = callback;
+        }
+
+        @Override public void postVisualStateCallback(long id, VisualStateCallback callback) {
+            drawn = callback;
+        }
+    }
+
     @Before public void setUp() {
         controller = Robolectric.buildActivity(Activity.class).setup().visible();
         Activity activity = controller.get();
@@ -90,6 +107,21 @@ public class WatchHistoryThemeTest {
         assertEquals(View.LAYER_TYPE_HARDWARE, frame.getLayerType());
         assertEquals(Color.WHITE, ((ColorDrawable) frame.getBackground()).getColor());
         assertEquals(View.LAYER_TYPE_SOFTWARE, browser.getLayerType());
+    }
+
+    @Test public void onlyRevealTheGridAfterItsDarkStyleHasBeenPainted() {
+        GridBrowser grid = new GridBrowser(frame.getContext());
+        frame.addView(grid);
+        binding.history(grid);
+        assertFalse(grid.script.contains("createElement"));
+        grid.pending.onReceiveValue("true");
+        assertTrue(grid.script.contains("createElement"));
+        assertTrue(grid.script.contains("#video-list"));
+        grid.pending.onReceiveValue("true");
+        assertEquals(View.LAYER_TYPE_HARDWARE, frame.getLayerType());
+        grid.drawn.onComplete(1);
+        assertEquals(View.LAYER_TYPE_NONE, frame.getLayerType());
+        assertEquals(BG, ((ColorDrawable) frame.getBackground()).getColor());
     }
 
     @Test public void lateGridAnswerCannotDisableTheReplacementMenusLayer() {

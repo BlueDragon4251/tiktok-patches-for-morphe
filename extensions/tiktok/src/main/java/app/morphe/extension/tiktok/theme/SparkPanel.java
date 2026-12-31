@@ -237,6 +237,9 @@ public final class SparkPanel {
             + "!/(^|[.])(tiktok[.]com|tiktokcdn[.]com|tiktokv[.]com|ttwstatic[.]com)$/.test(h)))return false;";
     private static final String CLEAR_HISTORY_STYLE =
             "(()=>{" + HISTORY_SCOPE + "document.querySelector('style#" + STYLE_ID + "')?.remove()})()";
+    private static final String GRID_PRESENT =
+            "document.head&&document.querySelector('#root #video-list')&&document.querySelector('#root #top-banner')";
+    private static final String CHECK_GRID = "(()=>{" + HISTORY_SCOPE + "return !!(" + GRID_PRESENT + ")})()";
 
     static String historyStyle(int background, int foreground) {
         String bg = cssColor(background), fg = cssColor(foreground);
@@ -267,11 +270,13 @@ public final class SparkPanel {
                 + dates + " :is(div,section,header,span,label,p,h1,h2,h3)"
                 + ":not(button *,[role=button],[role=button] *,[role=radio],[role=radio] *)"
                 + "{background-color:transparent!important;color:" + fg + "!important}"
+                + dates + " button:not(:has(svg,img)):not([aria-label])"
+                + "{background-color:#fe2c55!important;color:white!important;border-radius:999px!important}"
                 + dates + " svg:not([role=radio] *,[aria-checked] *){color:" + fg + "!important}"
                 + dates + " svg :is([fill=black],[fill=\"#161823\" i],[fill=\"#000\"],[fill=\"#000000\"])"
                 + "{fill:currentColor!important}";
         return "(()=>{" + HISTORY_SCOPE + "const d=document,s=d.querySelector('style#" + STYLE_ID + "');"
-                + "if(!d.head||!d.querySelector('#root #video-list')||!d.querySelector('#root #top-banner'))"
+                + "if(!(" + GRID_PRESENT + "))"
                 + "{if(s)s.remove();return false}"
                 + "if(!CSS.supports('selector(:has(*))'))return true;"
                 + "const el=s||d.createElement('style'),css='" + css + "';"
@@ -459,6 +464,7 @@ public final class SparkPanel {
         private long nextCheck;
         private int request;
         private boolean queued;
+        private Runnable reveal;
         private final Runnable check = () -> {
             queued = false;
             View browser = browserRef == null ? null : browserRef.get();
@@ -474,6 +480,7 @@ public final class SparkPanel {
 
         void update(Window window, View frame, int background, int foreground) {
             if (bg != background || fg != foreground) {
+                cancelReveal(frame);
                 bg = background;
                 fg = foreground;
                 style = null;
@@ -505,18 +512,19 @@ public final class SparkPanel {
             if (frame == null) return;
             if (browserRef != null && browserRef.get() != browser) {
                 clearHistory();
-                if (media) {
+                if (media || reveal != null) {
+                    cancelReveal(frame);
                     media = false;
                     paint(frame);
                 }
             }
-            if (browser == null) return;
+            if (browser == null || reveal != null) return;
             long now = SystemClock.uptimeMillis();
             if (nextCheck > now) {
                 queueCheck();
                 return;
             }
-            nextCheck = now + 200;
+            nextCheck = now + (media ? 200 : 80);
             if (browserRef == null) browserRef = new WeakReference<>(browser);
             if (queued) {
                 browser.removeCallbacks(check);
@@ -525,32 +533,65 @@ public final class SparkPanel {
             if (style == null) style = historyStyle(bg, fg);
             int token = ++request;
             try {
-                evaluate(browser, style, value -> {
+                boolean opening = !media && browser instanceof WebView && Build.VERSION.SDK_INT >= 23;
+                evaluate(browser, opening ? CHECK_GRID : style, value -> {
                     if (token != request || !browser.isAttachedToWindow()
                             || browser.getRootView() != frame.getRootView()) return;
                     boolean grid = "true".equals(value);
                     if (grid == media) return;
-                    // The script callback can precede WebKit's first painted
-                    // frame. Keep the existing layer until CSS has reached the
-                    // compositor instead of exposing a frame of white paper.
-                    if (grid && browser instanceof WebView && Build.VERSION.SDK_INT >= 23) {
-                        try {
-                            ((WebView) browser).postVisualStateCallback(token, new WebView.VisualStateCallback() {
-                                @Override public void onComplete(long id) {
-                                    if (id == request && browser.isAttachedToWindow()
-                                            && browser.getRootView() == frame.getRootView()) {
-                                        media = true;
-                                        paint(frame);
-                                    }
-                                }
-                            });
-                            return;
-                        } catch (RuntimeException ignored) { }
+                    if (grid && opening) {
+                        openGrid(frame, (WebView) browser, token);
+                        return;
                     }
                     media = grid;
                     paint(frame);
                 });
             } catch (ReflectiveOperationException | RuntimeException ignored) { }
+        }
+
+        // The menu filter turns the new dark CSS into a light negative if
+        // Chromium submits the grid before the visual-state callback. Replace
+        // the filter with the theme's blank surface *before* installing CSS.
+        // Keep drawing: setting visibility would stall WebKit's compositor.
+        private void openGrid(View frame, WebView browser, int token) {
+            Paint loading = new Paint();
+            loading.setColorFilter(new android.graphics.PorterDuffColorFilter(bg, android.graphics.PorterDuff.Mode.SRC));
+            frame.setLayerPaint(loading);
+            Runnable finish = () -> {
+                if (request != token || reveal == null) return;
+                cancelReveal(frame);
+                media = true;
+                paint(frame);
+                nextCheck = 0;
+                queueCheck();
+            };
+            reveal = finish;
+            // A renderer that was paused mid-navigation must not leave the
+            // activity covered. Revalidate the route after either completion.
+            frame.postDelayed(finish, 450);
+            try {
+                evaluate(browser, style, value -> {
+                    if (request != token || reveal != finish) return;
+                    if (!"true".equals(value)) {
+                        cancelReveal(frame);
+                        paint(frame);
+                        return;
+                    }
+                    try {
+                        browser.postVisualStateCallback(token, new WebView.VisualStateCallback() {
+                            @Override public void onComplete(long id) { finish.run(); }
+                        });
+                    } catch (RuntimeException ignored) { finish.run(); }
+                });
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                cancelReveal(frame);
+                paint(frame);
+            }
+        }
+
+        private void cancelReveal(View frame) {
+            if (reveal != null) frame.removeCallbacks(reveal);
+            reveal = null;
         }
 
         private void queueCheck() {
@@ -579,6 +620,7 @@ public final class SparkPanel {
             ThemePanelContrast.restore(window.getDecorView());
             View frame = target.get();
             if (frame != null) {
+                cancelReveal(frame);
                 if (frame.getLayerType() == View.LAYER_TYPE_HARDWARE) frame.setLayerType(View.LAYER_TYPE_NONE, null);
                 if (backing != null && frame.getBackground() == backing) frame.setBackground(null);
             }
