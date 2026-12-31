@@ -144,16 +144,25 @@ public final class ThemeRealtimeUiGuard {
         try {
             if (owner == window || window == null || !owner.isAttachedToWindow()
                     || !themeActive(owner) || ThemeNativeTargets.hasChat(owner)) return;
+            // DecorContext may wrap the application. Resolve the real host from
+            // the activity that registered this exact decor before unwrapping it.
+            Activity activity;
             synchronized (GUARDS) {
                 if (guardFor(window) != null) return;
+                Guard host = guardFor(owner);
+                activity = host == null ? null : host.activityRef.get();
             }
             WeakReference<DialogGuard> ref = DIALOGS.get(window);
             if (ref != null && ref.get() != null) return;
-            Activity activity = ownerOf(owner.getContext());
+            if (activity == null) activity = ownerOf(owner.getContext());
             if (activity == null || activity.isFinishing() || activity.isDestroyed()
                     || activity.getWindow().peekDecorView() == window) return;
-            if (ownerOf(window.getContext()) != activity && (owner.getApplicationWindowToken() == null
-                    || !owner.getApplicationWindowToken().equals(window.getApplicationWindowToken()))) return;
+            if (ownerOf(window.getContext()) != activity) {
+                android.os.IBinder token = owner.getApplicationWindowToken();
+                if (token == null || (!token.equals(window.getApplicationWindowToken())
+                        && (!(window.getLayoutParams() instanceof android.view.WindowManager.LayoutParams)
+                        || !token.equals(((android.view.WindowManager.LayoutParams) window.getLayoutParams()).token)))) return;
+            }
             DialogGuard guard = new DialogGuard(owner, window);
             DIALOGS.put(window, new WeakReference<>(guard));
             guard.attach();

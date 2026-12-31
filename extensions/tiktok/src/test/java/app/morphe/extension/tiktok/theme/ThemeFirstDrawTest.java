@@ -65,12 +65,15 @@ public class ThemeFirstDrawTest {
     }
 
     @Test public void sheetAttachedAfterDiscoveryStylesBothOpeningLayoutsWithoutAdvancingClock() {
+        ThemeRealtimeUiGuard.install(activity);
         FrameLayout sheet = new FrameLayout(activity);
         ThemeRealtimeUiGuard.watchDialog(decor, sheet);
         activity.setContentView(sheet);
         FrameLayout first = row(sheet, "Feedback");
         draw();
-        assertTrue(ThemePanelContrast.ownsPlane(first));
+        assertTrue(sheet.isAttachedToWindow());
+        assertTrue(first.getWidth() > decor.getWidth() * .7f);
+        assertTrue("first dialog layout must paint the entire row", ThemePanelContrast.ownsPlane(first));
         FrameLayout next = row(sheet, "Option");
         draw();
         assertTrue(ThemePanelContrast.ownsPlane(next));
