@@ -1021,9 +1021,7 @@ final class ThemePanelContrast {
                         .equals(window.getContext().getPackageName())) continue;
                 ThemeRealtimeUiGuard.watchDialog(owner, window);
                 if (!window.isShown() || !window.isAttachedToWindow()) continue;
-                if (!nativeSheet(window) && !searchSheet(owner, window)) {
-                    shareControls(window);
-                }
+                if (!nativeSheet(window)) searchSheet(owner, window);
             }
         } catch (RuntimeException | LinkageError ignored) { }
     }
@@ -1060,17 +1058,28 @@ final class ThemePanelContrast {
     }
 
     private static void shareControls(View window) {
-        View heading = named(window, "wup");
-        if (!(heading instanceof ViewGroup)) return;
-        ViewGroup group = (ViewGroup) heading;
-        if (!child(group, "tv_title") || !child(group, "oig") || !child(group, "o1b")) return;
+        View heading = part(window, "wup");
+        if (!(heading instanceof ViewGroup) || !heading.isShown()) return;
+        View search = directChild(heading, "oig");
+        View close = directChild(heading, "o1b");
+        if (!(directChild(heading, "tv_title") instanceof TextView)
+                || !(search instanceof ImageView) || !(close instanceof ImageView)
+                || "default".equals(ThemeStateStore.currentPreset(window.getContext()))) return;
         ThemePanelContrast panel = new ThemePanelContrast(window.getContext());
-        for (int i = 0; i < group.getChildCount(); i++) {
-            View button = group.getChildAt(i);
-            if (button instanceof ImageView && ("oig".equals(name(button)) || "o1b".equals(name(button)))) {
-                panel.icon((ImageView) button, true);
-            }
-        }
+        panel.shareGlyph((ImageView) search);
+        panel.shareGlyph((ImageView) close);
+        observeSheet(window);
+    }
+
+    // These two TUX buttons redraw their own vector after applying ImageView
+    // tint. Composite their alpha masks individually, including ripple-backed
+    // buttons. Never put a layer on the header, recipient strip or app icons.
+    private void shareGlyph(ImageView button) {
+        icon(button, true, text);
+        Drawable background = button.getBackground();
+        if (background != null && !(background instanceof RippleDrawable)
+                && background.getOpacity() == android.graphics.PixelFormat.OPAQUE) return;
+        glyphLayer(button, text);
     }
 
     private static View named(View root, String entry) {
@@ -1081,6 +1090,9 @@ final class ThemePanelContrast {
     // Both the account picker and the dialog after saving a video use this
     // shell. Identify the content before changing any part of the window.
     private static boolean nativeSheet(View window) {
+        // The share header and the carousel may coexist. Bind it even on paths
+        // that return early, and recheck when the adapter replaces a button.
+        shareControls(window);
         View actions = named(window, "q9v");
         if (actions != null && actions.isShown() && above(actions, "yau") != null) {
             View list = named(actions, "cmc");
@@ -1420,7 +1432,6 @@ final class ThemePanelContrast {
                 String title = raw.toString().trim();
                 if ("Senden an".equals(title) || "Send to".equals(title) || "Share to".equals(title)) {
                     run(window, Area.SHARE);
-                    shareControls(window);
                     return;
                 }
                 if ("Mit Medien".equals(title) || "With media".equals(title)) {
@@ -1778,10 +1789,15 @@ final class ThemePanelContrast {
 
     private void glyph(ImageView view, int color) {
         icon(view, true, color);
-        if (!view.isHardwareAccelerated() || view.getBackground() != null) return;
+        if (view.getBackground() == null) glyphLayer(view, color);
+    }
+
+    private static void glyphLayer(ImageView view, int color) {
+        if (!view.isHardwareAccelerated()) return;
         Saved state = CHANGES.get(view);
         if (state.layer && state.layerFg == color && view.getLayerType() == View.LAYER_TYPE_HARDWARE) return;
-        if (!state.layer && view.getLayerType() != View.LAYER_TYPE_NONE) return;
+        if (view.getLayerType() != View.LAYER_TYPE_NONE
+                && !(state.layer && view.getLayerType() == View.LAYER_TYPE_HARDWARE)) return;
         android.graphics.Paint paint = new android.graphics.Paint();
         paint.setColorFilter(state.filter);
         view.setLayerType(View.LAYER_TYPE_HARDWARE, paint);

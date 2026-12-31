@@ -190,6 +190,16 @@ final class FeedOverlayContrast {
                 role = LABEL;
                 Shade.apply(view, 0);
             }
+            // After closing comments the repost prompt has a different hierarchy:
+            // its text and inline arrows are the only contents of a padded shell.
+            if (parentRole == VIDEO && id == 0x7f0a9389 && view instanceof TextView
+                    && group.getId() == 0x7f0a97e0 && group.getChildCount() == 1
+                    && group.getParent() instanceof ViewGroup) {
+                ViewGroup prompt = (ViewGroup) group.getParent();
+                if (prompt.getId() == 0x7f0a9c93 && "X.09vA".equals(prompt.getClass().getName())) {
+                    Repost.apply(prompt, view, preset);
+                }
+            }
             // The expanded repost draws the speech bubble and circular button on
             // the two containers, not on their anonymous text and image children.
             if (parentRole == VIDEO && id == View.NO_ID && (view instanceof TextView || view instanceof ImageView)
@@ -329,20 +339,25 @@ final class FeedOverlayContrast {
         }
 
         static void apply(ViewGroup shape, View glyph, String preset) {
+            boolean prompt = shape.getId() == 0x7f0a9c93;
+            View child = prompt && glyph.getParent() instanceof View ? (View) glyph.getParent() : glyph;
+            boolean single = shape.getChildCount() == 1 && shape.getChildAt(0) == child;
             Repost prior = REPOSTS.get(shape);
             if (prior != null) {
-                if (prior.glyph.get() == glyph && prior.preset.equals(preset) && shape.getChildCount() == 1
+                if (prior.glyph.get() == glyph && prior.preset.equals(preset) && single
                         && shape.getLayerType() == View.LAYER_TYPE_HARDWARE
                         && glyph.getLayerType() == View.LAYER_TYPE_HARDWARE) return;
                 REPOSTS.remove(shape);
                 prior.restore();
             }
-            if (!shape.isHardwareAccelerated() || shape.getChildCount() != 1 || shape.getChildAt(0) != glyph
+            if (!single || !shape.isHardwareAccelerated()
                     || shape.getLayerType() != View.LAYER_TYPE_NONE || glyph.getLayerType() != View.LAYER_TYPE_NONE) return;
             int surface = ThemeEngine.surfaceColor(shape.getContext());
             int ink = ThemeEngine.textColor(shape.getContext());
             Paint outer = new Paint();
-            outer.setColorFilter(new ColorMatrixColorFilter(palette(surface, ink, glyph instanceof ImageView)));
+            float[] colors = palette(surface, ink, glyph instanceof ImageView);
+            if (prompt) colors[18] = 3f;
+            outer.setColorFilter(new ColorMatrixColorFilter(colors));
             Paint inner = new Paint();
             inner.setColorFilter(new PorterDuffColorFilter(Color.CYAN, PorterDuff.Mode.SRC_IN));
             Repost pair = new Repost(shape, glyph, preset);
