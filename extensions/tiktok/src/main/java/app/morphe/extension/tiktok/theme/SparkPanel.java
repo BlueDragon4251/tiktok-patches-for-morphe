@@ -241,10 +241,14 @@ public final class SparkPanel {
     static String historyStyle(int background, int foreground) {
         String bg = cssColor(background), fg = cssColor(foreground);
         // The fixed title has nested white backing views above #top-banner.
-        // Limit the backing overrides to chrome, leave the date picker and
-        // action states alone. A blank cover should show the grid's paper,
+        // Limit the backing overrides to chrome, leaving action states
+        // alone. A blank cover should show the grid's paper,
         // without replacing its background-image, gradients or media pixels.
         String scope = "#root:has(#video-list) ";
+        // The date sheet is mounted outside #root. Its generated IDs
+        // change every time, so use the dialog role and radio group.
+        String dates = "html:has(#root #video-list) :is([role=dialog],[role=alertdialog],[aria-modal=true])"
+                + ":has(:is([role=radio],input[type=radio]))";
         String css = "html:has(#root #video-list),html:has(#root #video-list) body,"
                 + "#root:has(#video-list),#root :has(#video-list),#root #video-list,"
                 + scope + "#top-banner," + scope + ":is(header,nav,[role=banner])"
@@ -258,6 +262,13 @@ public final class SparkPanel {
                 + "{background-color:transparent!important}"
                 + scope + "svg:not(#video-list *,[fill=none]),"
                 + scope + "svg [fill]:not(#video-list *,[fill=none],[fill=transparent])"
+                + "{fill:currentColor!important}"
+                + dates + "{background-color:" + bg + "!important;color:" + fg + "!important}"
+                + dates + " :is(div,section,header,span,label,p,h1,h2,h3)"
+                + ":not(button *,[role=button],[role=button] *,[role=radio],[role=radio] *)"
+                + "{background-color:transparent!important;color:" + fg + "!important}"
+                + dates + " svg:not([role=radio] *,[aria-checked] *){color:" + fg + "!important}"
+                + dates + " svg :is([fill=black],[fill=\"#161823\" i],[fill=\"#000\"],[fill=\"#000000\"])"
                 + "{fill:currentColor!important}";
         return "(()=>{" + HISTORY_SCOPE + "const d=document,s=d.querySelector('style#" + STYLE_ID + "');"
                 + "if(!d.head||!d.querySelector('#root #video-list')||!d.querySelector('#root #top-banner'))"
