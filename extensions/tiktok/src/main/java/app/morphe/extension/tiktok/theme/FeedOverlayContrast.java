@@ -7,6 +7,7 @@ import android.graphics.ColorFilter;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
@@ -42,6 +43,7 @@ final class FeedOverlayContrast {
     private static final Map<View, Watch> WATCHED = new WeakHashMap<>();
     private static final Map<View, Dimmed> DIMMED = new WeakHashMap<>();
     private static final Map<ViewGroup, Repost> REPOSTS = new WeakHashMap<>();
+    private static final Map<ViewGroup, Bubble> BUBBLES = new WeakHashMap<>();
 
     private FeedOverlayContrast() { }
 
@@ -68,6 +70,8 @@ final class FeedOverlayContrast {
             WATCHED.clear();
             for (Repost repost : REPOSTS.values()) repost.restore();
             REPOSTS.clear();
+            for (Bubble bubble : BUBBLES.values()) bubble.remove();
+            BUBBLES.clear();
             for (Map.Entry<View, Dimmed> entry : DIMMED.entrySet()) {
                 View v = entry.getKey();
                 if (v != null) entry.getValue().restore(v);
@@ -202,7 +206,7 @@ final class FeedOverlayContrast {
             }
             // The expanded repost draws the speech bubble and circular button on
             // the two containers, not on their anonymous text and image children.
-            if (parentRole == VIDEO && id == View.NO_ID && (view instanceof TextView || view instanceof ImageView)
+            if (parentRole == VIDEO && (view instanceof TextView || view instanceof ImageView)
                     && group.getParent() instanceof View && "X.0OKY".equals(group.getParent().getClass().getName())
                     && group.getParent().getParent() instanceof View
                     && group.getParent().getParent().getParent() instanceof View
@@ -214,7 +218,7 @@ final class FeedOverlayContrast {
                     Shade.apply(view, 0);
                 } else if (("X.0OKf".equals(part) && "com.bytedance.tux.input.TuxTextView".equals(view.getClass().getName()))
                         || ("X.03K9".equals(part) && view.getClass() == ImageView.class)) {
-                    Repost.apply(group, view, preset);
+                    Bubble.apply(group, view, preset);
                 }
             }
             if (role == TABS && id == 0x7f0a6d86 && view instanceof ViewGroup) {
@@ -324,9 +328,119 @@ final class FeedOverlayContrast {
         }
     }
 
-    // Keep TikTok's animated outline, tail and hit targets. Both the native shape
-    // and its glyph can be white. Mark just the glyph in the inner layer so the
-    // outer filter can separate it from any neutral backing, even a gradient.
+    // Both expanded shapes draw their own white surface and can already own a
+    // hardware or software layer. Draw over the native paint, then replay just
+    // the current label or arrow. No change to layout, click targets or avatars.
+    static final class Bubble extends Drawable implements View.OnAttachStateChangeListener {
+        private final WeakReference<ViewGroup> shape;
+        private final WeakReference<View> glyph;
+        private final String preset;
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path body = new Path();
+        private int rowHeight;
+
+        private Bubble(ViewGroup host, View child, String preset) {
+            shape = new WeakReference<>(host);
+            glyph = new WeakReference<>(child);
+            this.preset = preset;
+            fill.setColor(ThemeEngine.surfaceColor(host.getContext()) | Color.BLACK);
+            ink.setColorFilter(new PorterDuffColorFilter(
+                    ThemeEngine.textColor(host.getContext()) | Color.BLACK, PorterDuff.Mode.SRC_IN));
+        }
+
+        static void apply(ViewGroup host, View child, String preset) {
+            Bubble previous = BUBBLES.get(host);
+            boolean single = host.getChildCount() == 1 && host.getChildAt(0) == child;
+            if (previous != null && (!single || previous.glyph.get() != child || !previous.preset.equals(preset))) {
+                BUBBLES.remove(host);
+                previous.remove();
+                previous = null;
+            }
+            if (!single || !(host.getParent() instanceof View) || !host.isAttachedToWindow()) return;
+            int height = ((View) host.getParent()).getHeight();
+            if (previous == null) {
+                previous = new Bubble(host, child, preset);
+                host.getOverlay().add(previous);
+                host.addOnAttachStateChangeListener(previous);
+                child.addOnAttachStateChangeListener(previous);
+                BUBBLES.put(host, previous);
+            }
+            if (height != previous.rowHeight) {
+                previous.rowHeight = height;
+                previous.rebuild();
+                previous.invalidateSelf();
+            }
+            previous.setBounds(0, 0, host.getWidth(), host.getHeight());
+        }
+
+        // The text and arrow hosts include a transparent margin on the A56.
+        // Derive the inset from the measured row, allowing one dp for the stroke.
+        static float inset(int height, int rowHeight) {
+            return Math.max(0f, (height - rowHeight) / 2f - rowHeight / 28f);
+        }
+
+        @Override protected void onBoundsChange(Rect bounds) { rebuild(); }
+
+        private void rebuild() {
+            body.rewind();
+            Rect b = getBounds();
+            if (rowHeight <= 0 || b.isEmpty()) return;
+            float t = inset(b.height(), rowHeight);
+            float bottom = b.height() - t;
+            if (glyph.get() instanceof ImageView) {
+                body.addOval(0, t, b.width(), bottom, Path.Direction.CW);
+                return;
+            }
+            float r = (bottom - t) / 2f;
+            body.addRoundRect(t, t, b.width() - t, bottom, r, r, Path.Direction.CW);
+            // Same winding as the pill so the small curved tail joins it seamlessly.
+            body.moveTo(t + .2f*r, bottom - .60f*r);
+            body.lineTo(t + r, bottom);
+            body.cubicTo(t + .45f*r, bottom, t - .08f*r, bottom + .12f*r, t - .07f*r, bottom - .03f*r);
+            body.cubicTo(t - .05f*r, bottom - .18f*r, t + .37f*r, bottom - .14f*r, t + .2f*r, bottom - .60f*r);
+            body.close();
+        }
+
+        @Override public void draw(Canvas canvas) {
+            View child = glyph.get();
+            ViewGroup host = shape.get();
+            if (host == null || child == null || child.getParent() != host || host.getChildCount() != 1
+                    || child.getVisibility() != View.VISIBLE || child.getWidth() == 0
+                    || child.getHeight() == 0 || body.isEmpty()) return;
+            canvas.drawPath(body, fill);
+            int saved = canvas.saveLayer(child.getLeft(), child.getTop(), child.getRight(), child.getBottom(), ink);
+            try {
+                canvas.translate(child.getLeft(), child.getTop());
+                child.draw(canvas);
+            } finally {
+                canvas.restoreToCount(saved);
+            }
+        }
+
+        @Override public void setAlpha(int alpha) { fill.setAlpha(alpha); ink.setAlpha(alpha); invalidateSelf(); }
+        @Override public void setColorFilter(ColorFilter filter) { fill.setColorFilter(filter); invalidateSelf(); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+
+        void remove() {
+            ViewGroup host = shape.get();
+            View child = glyph.get();
+            if (host != null) {
+                host.removeOnAttachStateChangeListener(this);
+                host.getOverlay().remove(this);
+            }
+            if (child != null) child.removeOnAttachStateChangeListener(this);
+        }
+
+        @Override public void onViewAttachedToWindow(View view) { }
+        @Override public void onViewDetachedFromWindow(View view) {
+            BUBBLES.remove(shape.get());
+            remove();
+        }
+    }
+
+    // The compact post-comment prompt uses a padded shell with an inline
+    // arrow. Preserve that native shape and separate its glyphs from the fill.
     static final class Repost implements View.OnAttachStateChangeListener {
         private final WeakReference<ViewGroup> shape;
         private final WeakReference<View> glyph;
@@ -339,8 +453,7 @@ final class FeedOverlayContrast {
         }
 
         static void apply(ViewGroup shape, View glyph, String preset) {
-            boolean prompt = shape.getId() == 0x7f0a9c93;
-            View child = prompt && glyph.getParent() instanceof View ? (View) glyph.getParent() : glyph;
+            View child = glyph.getParent() instanceof View ? (View) glyph.getParent() : null;
             boolean single = shape.getChildCount() == 1 && shape.getChildAt(0) == child;
             Repost prior = REPOSTS.get(shape);
             if (prior != null) {
@@ -355,9 +468,7 @@ final class FeedOverlayContrast {
             int surface = ThemeEngine.surfaceColor(shape.getContext());
             int ink = ThemeEngine.textColor(shape.getContext());
             Paint outer = new Paint();
-            float[] colors = palette(surface, ink, glyph instanceof ImageView);
-            if (prompt) colors[18] = 3f;
-            outer.setColorFilter(new ColorMatrixColorFilter(colors));
+            outer.setColorFilter(new ColorMatrixColorFilter(palette(surface, ink)));
             Paint inner = new Paint();
             inner.setColorFilter(new PorterDuffColorFilter(Color.CYAN, PorterDuff.Mode.SRC_IN));
             Repost pair = new Repost(shape, glyph, preset);
@@ -374,7 +485,7 @@ final class FeedOverlayContrast {
 
         // B - R is zero for neutral pixels, 255 for cyan and interpolates
         // smoothly on antialiased glyph edges. Transparent margins stay clear.
-        static float[] palette(int surface, int ink, boolean button) {
+        static float[] palette(int surface, int ink) {
             float[] matrix = new float[20];
             for (int i = 0; i < 3; i++) {
                 int shift = 16 - i * 8;
@@ -384,8 +495,7 @@ final class FeedOverlayContrast {
                 matrix[i * 5 + 2] = delta;
                 matrix[i * 5 + 4] = base;
             }
-            // The button is much more translucent than the speech bubble.
-            matrix[18] = button ? 2f : 1f;
+            matrix[18] = 3f;
             return matrix;
         }
 

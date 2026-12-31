@@ -1090,6 +1090,7 @@ final class ThemePanelContrast {
     // Both the account picker and the dialog after saving a video use this
     // shell. Identify the content before changing any part of the window.
     private static boolean nativeSheet(View window) {
+        if (repostSheet(window, named(window, "wga"))) return true;
         // The share header and the carousel may coexist. Bind it even on paths
         // that return early, and recheck when the adapter replaces a button.
         shareControls(window);
@@ -1193,6 +1194,70 @@ final class ThemePanelContrast {
         if ("default".equals(ThemeStateStore.currentPreset(window.getContext()))) return null;
         observeSheet(window);
         return new ThemePanelContrast(window.getContext());
+    }
+
+    // The repost list lives in its own TUX window, not in the comments recycler.
+    // Use the header and list together, independent of locale or account names.
+    static boolean repostSheet(View window, View body) {
+        if (!(body instanceof ViewGroup) || !"wga".equals(name(body)) || !body.isShown()
+                || above(body, "yau") == null) return false;
+        View header = directChild(body, "wgb");
+        View list = directChild(body, "wg5");
+        if (!(header instanceof ViewGroup) || !(list instanceof ViewGroup)) return false;
+        ThemePanelContrast panel = feedSheet(window);
+        if (panel == null) return true;
+        Saved state = CHANGES.get(window);
+        if (state.reposts == null || state.reposts.get() != body) {
+            state.reposts = new java.lang.ref.WeakReference<>(body);
+        }
+        panel.tintBacking(body, panel.surface | Color.BLACK);
+        panel.tintBacking(header, panel.surface | Color.BLACK);
+        panel.repostParts(header, 0);
+        panel.plane(list);
+        ViewGroup rows = (ViewGroup) list;
+        for (int i = 0; i < rows.getChildCount(); i++) {
+            View row = rows.getChildAt(i);
+            if (row.getVisibility() != View.VISIBLE || !(row instanceof ViewGroup)) continue;
+            panel.plane(row);
+            panel.repostParts(row, 0);
+        }
+        View footer = directChild(body, "ey5");
+        if (footer instanceof ViewGroup) {
+            panel.plane(footer);
+            panel.repostParts(footer, 0);
+        }
+        return true;
+    }
+
+    static void repostLayout(View window) {
+        Saved state = CHANGES.get(window);
+        if (state == null || state.reposts == null) return;
+        View body = state.reposts.get();
+        if (body == null || body.getRootView() != window || !repostSheet(window, body)) {
+            state.reposts = null;
+        }
+    }
+
+    private void repostParts(View view, int depth) {
+        if (depth > 7 || view.getVisibility() != View.VISIBLE || view instanceof EditText) return;
+        String id = name(view);
+        // Avatar stacks, reactions, and the colored action keep their native states.
+        if ("web".equals(id) || "wg6".equals(id) || "j1p".equals(id) || "j1v".equals(id)) return;
+        if (view instanceof TextView) {
+            if ("title".equals(id) || "username".equals(id) || "wci".equals(id)) {
+                ink((TextView) view, text);
+            } else if ("zx0".equals(id) || "timestamp".equals(id) || "wg7".equals(id)
+                    || "j1s".equals(id)) {
+                ink((TextView) view, secondary);
+            }
+        } else if (view instanceof ImageView) {
+            if ("gnx".equals(id)) shareGlyph((ImageView) view);
+            else if ("undigg_view".equals(id)) glyph((ImageView) view, secondary);
+        } else if (view instanceof ViewGroup) {
+            if (depth > 0 && !"wfm".equals(id)) fill(view, true);
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) repostParts(group.getChildAt(i), depth + 1);
+        }
     }
 
     static View above(View view, String id) {
@@ -1892,6 +1957,7 @@ final class ThemePanelContrast {
         int filterColor, liveWidth, liveColor, oldShadow, layerBg, layerFg;
         float oldRadius, radius, dx, dy;
         boolean layer, paletteEffect, headingEffect, observedSheet;
+        java.lang.ref.WeakReference<View> reposts;
         SearchLens lens;
         ColorStateList nativeHint, hint;
         ColorDrawable plane, inset, marker, detailBar;
