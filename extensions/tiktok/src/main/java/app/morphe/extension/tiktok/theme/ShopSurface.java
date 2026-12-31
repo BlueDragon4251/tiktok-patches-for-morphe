@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsetsController;
@@ -35,6 +36,17 @@ final class ShopSurface {
     }
 
     private static final Map<View, WeakReference<Notices>> LISTS = new WeakHashMap<>();
+    private static long shopLaunchUntil;
+
+    static void departing(Activity activity) {
+        shopLaunchUntil = 0;
+        if (activity == null || !activity.getClass().getName().endsWith(".MessageCenterActivity")) return;
+        try {
+            View root = activity.getWindow().peekDecorView();
+            WeakReference<Notices> ref = LISTS.get(root);
+            if (ref != null && ref.get() != null) shopLaunchUntil = SystemClock.uptimeMillis() + 4000L;
+        } catch (RuntimeException | LinkageError ignored) { }
+    }
 
     private static void notices(View root, boolean enabled) {
         WeakReference<Notices> ref = LISTS.get(root);
@@ -111,6 +123,7 @@ final class ShopSurface {
     // Keep WindowInsetsController isolated from the native inbox on pre-30 devices.
     private static final class Orders {
         private static final Map<View, Orders> ACTIVE = new WeakHashMap<>();
+        private static final Map<View, Boolean> FROM_SHOP = new WeakHashMap<>();
         private static final int LIGHT = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                 | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         final WeakReference<View> cards, header;
@@ -136,6 +149,23 @@ final class ShopSurface {
 
         private static final String LYNX_VIEW = "com.lynx.tasm.behavior.ui.view.AndroidView";
 
+        // The spinner and then the skeleton mount before the delivery tracker.
+        // Only the renderer opened from the verified shop inbox may use this path.
+        private static boolean placeholder(View renderer, View content, View column) {
+            if (!(renderer instanceof ViewGroup)) return false;
+            if (content == null) {
+                return ((ViewGroup) renderer).getChildCount() == 2
+                        && child(renderer, "X.0E0e") != null && child(renderer, "X.0E5u") != null;
+            }
+            if (!(column instanceof ViewGroup)) return false;
+            ViewGroup group = (ViewGroup) column;
+            // The skeleton has one heading and a zero-height second slot.
+            if (group.getChildCount() != 2 || child(column, LYNX_VIEW) == null
+                    || group.getChildAt(1).getHeight() != 0) return false;
+            View skeleton = child(content, LYNX_VIEW);
+            return child(child(child(skeleton, "X.0Nba"), "X.0Ni1"), "X.0DWS") != null;
+        }
+
         static void apply(View root, boolean enabled) {
             try {
                 bind(root, enabled);
@@ -146,6 +176,10 @@ final class ShopSurface {
         }
 
         private static void bind(View root, boolean enabled) {
+            if (!FROM_SHOP.containsKey(root)) {
+                FROM_SHOP.put(root, shopLaunchUntil > SystemClock.uptimeMillis());
+                shopLaunchUntil = 0;
+            }
             Orders active = ACTIVE.get(root);
             View frame = enabled ? root.findViewById(0x7f0a0180) : null;
             View renderer = child(child(frame, "X.0BED"), "X.0D60");
@@ -162,6 +196,14 @@ final class ShopSurface {
             View[] protectedViews = new View[8];
             boolean matched = column instanceof ViewGroup && sheet != null && sheet.isShown()
                     && sheet.isHardwareAccelerated() && tracking((ViewGroup) column, protectedViews);
+            if (!matched && Boolean.TRUE.equals(FROM_SHOP.get(root)) && frame instanceof ViewGroup
+                    && frame.isHardwareAccelerated() && placeholder(renderer, content, column)) {
+                // Discard the temporary full-frame paint as soon as real content
+                // mounts. The tracking match above keeps product photos native.
+                sheet = (ViewGroup) frame;
+                header = null;
+                matched = true;
+            }
             if (active != null && (!matched || active.cards.get() != sheet || active.header.get() != header)) {
                 ACTIVE.remove(root);
                 active.restore(root);

@@ -95,6 +95,7 @@ public final class ThemeEngine {
 
                 @Override
                 public void onActivityPaused(Activity activity) {
+                    ShopSurface.departing(activity);
                     SparkPanel.departing(activity);
                 }
 
