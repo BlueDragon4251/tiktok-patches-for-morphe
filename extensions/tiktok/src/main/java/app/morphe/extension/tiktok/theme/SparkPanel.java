@@ -239,7 +239,18 @@ public final class SparkPanel {
             "(()=>{" + HISTORY_SCOPE + "document.querySelector('style#" + STYLE_ID + "')?.remove()})()";
     private static final String GRID_PRESENT =
             "document.head&&document.querySelector('#root #video-list')&&document.querySelector('#root #top-banner')";
-    private static final String CHECK_GRID = "(()=>{" + HISTORY_SCOPE + "return !!(" + GRID_PRESENT + ")})()";
+    // Warm covers can be ready on the very first web frame, before Android
+    // sees the route change. Arm this rule on the menu, not in the callback.
+    // The real grid stylesheet replaces it immediately. With no callback
+    // the one-shot animation expires by itself, leaving no hidden content.
+    private static final String ARM_GRID =
+            "if(document.head&&document.getElementById('root')&&!document.querySelector('style#" + STYLE_ID + "')){"
+            + "const guard=document.createElement('style');guard.id='" + STYLE_ID + "';"
+            + "guard.textContent='@keyframes blueitWatchReady{from{opacity:0}to{opacity:1}}"
+            + "#root:has(#top-banner) #video-list{animation:blueitWatchReady 450ms steps(1,end)}';"
+            + "document.head.appendChild(guard)}";
+    private static final String CHECK_GRID = "(()=>{" + HISTORY_SCOPE + ARM_GRID
+            + "return !!(" + GRID_PRESENT + ")})()";
 
     static String historyStyle(int background, int foreground) {
         String bg = cssColor(background), fg = cssColor(foreground);
@@ -277,7 +288,7 @@ public final class SparkPanel {
                 + "{fill:currentColor!important}";
         return "(()=>{" + HISTORY_SCOPE + "const d=document,s=d.querySelector('style#" + STYLE_ID + "');"
                 + "if(!(" + GRID_PRESENT + "))"
-                + "{if(s)s.remove();return false}"
+                + "{if(s)s.remove();" + ARM_GRID + "return false}"
                 + "if(!CSS.supports('selector(:has(*))'))return true;"
                 + "const el=s||d.createElement('style'),css='" + css + "';"
                 + "if(!s){el.id='" + STYLE_ID + "';d.head.appendChild(el)}"

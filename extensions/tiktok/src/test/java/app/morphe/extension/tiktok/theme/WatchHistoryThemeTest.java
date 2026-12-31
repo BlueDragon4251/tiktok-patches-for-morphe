@@ -113,9 +113,11 @@ public class WatchHistoryThemeTest {
         GridBrowser grid = new GridBrowser(frame.getContext());
         frame.addView(grid);
         binding.history(grid);
-        assertFalse(grid.script.contains("createElement"));
+        assertTrue(grid.script.contains("#root:has(#top-banner) #video-list"));
+        assertTrue(grid.script.contains("steps(1,end)"));
+        assertFalse(grid.script.contains("background-color"));
         grid.pending.onReceiveValue("true");
-        assertTrue(grid.script.contains("createElement"));
+        assertTrue(grid.script.contains("background-color"));
         assertTrue(grid.script.contains("#video-list"));
         grid.pending.onReceiveValue("true");
         assertEquals(View.LAYER_TYPE_HARDWARE, frame.getLayerType());
