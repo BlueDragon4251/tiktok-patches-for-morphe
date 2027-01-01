@@ -1,30 +1,5 @@
 ## [1.5.1](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/compare/v1.5.0...v1.5.1) (2027-01-01)
 
-
-### Bug Fixes
-
-* **theme:** darken the watch toolbar and loading placeholders before revealing covers (dev.9) ([b298178](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/commit/b298178ec4eaea04fb3af836f127c484cd47c8ad))
-* **theme:** guard cached watch tiles on the first WebKit frame (dev.12) ([66a3e86](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/commit/66a3e863a352d84e9bdf4d9f786965c42c361dbd))
-* **theme:** handle Lynx order rendering and avoid covering share recipients and shop titles ([1fa8196](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/commit/1fa819678d5aa96f477b4d22f6fa97fa0ecd9531))
-* **theme:** improve feed menus, watched markers, Friends header and shop contrast on 48.4.2 ([cc2340d](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/commit/cc2340ddd36ca2cb0dbce9bbedc168ef28a8f4ba))
-* **theme:** keep the watch history date filter dark without changing cover colors (dev.10) ([768c6f7](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/commit/768c6f7ff621573c299b94116a86ab4d0cb49b8c))
-* **theme:** preserve Lynx card content with the Spark hardware palette ([a1ece6c](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/commit/a1ece6c08a0b99b4078e6678a1970dd1e15638a3))
-* **theme:** preserve original cover colors in watch history (1.5.1-dev.8) ([3d5797d](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/commit/3d5797d07c19e1027535aa8ee88adf3fcd4eb81c))
-* **theme:** resolve dialog owner through registered activity and window token ([9a5fef4](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/commit/9a5fef4cf3ff5219fa49b2386f31117e6c31e143))
-* **theme:** style Shop spinner and skeleton before the order cards bind (1.5.1-dev.6) ([9b3b8bd](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/commit/9b3b8bdfb993b73d829a4156e762761e69a50bfd))
-* **theme:** switch watch history layers before WebKit paints, retain filter action contrast (dev.11) ([f47ba9d](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/commit/f47ba9d0e9f427277d5157061148be6def23a3c2))
-* **tiktok:** draw feed glass, repost shapes and opening sheets before display (1.5.1-dev.4) ([b1facd5](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/commit/b1facd5f207e170d1d83718760333ddf61adb7f8))
-* **tiktok:** preserve contrast on share controls and the compact repost prompt (1.5.1-dev.5) ([7e2c14a](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/commit/7e2c14a966f721076eb57c042ab4bd5129645439))
-* **tiktok:** render repost bubbles over native shapes and theme the repost list (1.5.1-dev.7) ([c85ae42](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/commit/c85ae428616d5d086e37226ee244cde097d3b2cb))
-
-
-
-
-
-## 1.5.1
-
-## [1.5.1](https://github.com/BlueDragon4251/tiktok-patches-for-morphe/compare/v1.5.0...v1.5.1) (2027-01-01)
-
 BlueIT 1.5.1 fixes dark theme rendering on TikTok 48.4.2 and keeps all 43 patches available for both 48.4.2 and 46.7.3.
 
 - Watch history preserves the original thumbnail colors, including cached covers. The header, date filter and loading placeholders follow the dark theme.
